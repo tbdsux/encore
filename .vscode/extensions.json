@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "oxc.oxc-vscode",
+    "editorconfig.editorconfig",
+    "golang.go",
+    "swiftlang.swift-vscode",
+    "ms-python.python",
+    "charliermarsh.ruff"
+  ]
+}

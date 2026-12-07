@@ -1,0 +1,28 @@
+// Oxfmt formats JS/TS/JSX, JSON/JSONC/JSON5, CSS/SCSS/Less, Markdown, YAML, TOML, HTML, Vue and
+// GraphQL. Running `oxfmt` with no paths covers every supported file; .gitignore is respected.
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  // Wide enough for TSX props and Go-style long identifiers, still fits side-by-side diffs.
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  // Explicit semicolons avoid ASI surprises.
+  "semi": true,
+  // Single quotes in JS/TS; JSX attributes keep double quotes like HTML.
+  "singleQuote": true,
+  "jsxSingleQuote": false,
+  // Trailing commas everywhere keep diffs to one line per change.
+  "trailingComma": "all",
+  "endOfLine": "lf",
+  // Keep Markdown line breaks as written (GitHub renders them as-is).
+  "proseWrap": "preserve",
+  // Deterministic import order and package.json key order; ends review bikeshedding.
+  "sortImports": true,
+  "sortPackageJson": true,
+  "ignorePatterns": [
+    // The architecture plan is hand-authored; keep it byte-for-byte.
+    "plan.md",
+    // Generated code (e.g. TanStack Router route tree, protocol codegen).
+    "**/*.gen.ts",
+  ],
+}
