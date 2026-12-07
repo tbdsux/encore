@@ -1,0 +1,20 @@
+{
+  "name": "@encore/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "mygo build -skip-dmg -skip-installer",
+    "dev": "mygo dev",
+    "embed-web": "rm -rf web && cp -R ../web/dist/client web && touch web/.gitkeep",
+    "generate": "mygo generate",
+    "lint": "golangci-lint run ./...",
+    "test": "CGO_ENABLED=0 go test ./...",
+    "typecheck": "go vet ./..."
+  },
+  "dependencies": {
+    "@encore/core": "workspace:*"
+  },
+  "devDependencies": {
+    "mygo-cli": "0.11.1"
+  }
+}
