@@ -1,0 +1,13 @@
+{
+  "name": "@encore/core",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "lint": "golangci-lint run ./...",
+    "test": "CGO_ENABLED=0 go test ./...",
+    "typecheck": "go vet ./..."
+  },
+  "devDependencies": {
+    "@encore/protocol": "workspace:*"
+  }
+}
