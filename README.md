@@ -128,6 +128,8 @@ The optional stem separation and pitch worker. For now its CLI (`uv run ai-separ
 
 ## Conventions
 
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, commands per toolchain, generated files, commits, branches, CI and releases.
+
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org); a `commit-msg` hook runs commitlint.
 - A `pre-commit` hook formats and lints staged files and re-stages the fixes.
 - Release tags are prefixed per artifact: `server/vX.Y.Z`, `desktop/vX.Y.Z`, `ios/vX.Y.Z`, and so on (plan §11.3).
