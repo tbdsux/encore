@@ -13,7 +13,7 @@ const compiler = await compile(await Bun.file(path).text(), {
   shouldRewriteUrls: true,
 });
 
-test('styles.css builds token utilities and fonts', () => {
+test('styles.css builds token utilities, fonts and the disc spin', () => {
   const css = compiler.build([
     'bg-surface-raised',
     'text-fg-primary',
@@ -22,6 +22,8 @@ test('styles.css builds token utilities and fonts', () => {
     'h-touch',
     'p-4',
     'ease-emphasized',
+    'animate-disc-spin',
+    'lyric-sweep',
   ]);
   expect(css).toContain('var(--encore-color-surface-raised)');
   expect(css).toContain('--encore-color-surface-raised: #1c131f');
@@ -29,6 +31,8 @@ test('styles.css builds token utilities and fonts', () => {
   expect(css).toContain('var(--encore-radius-xl)');
   expect(css).toContain('var(--encore-font-family-display)');
   expect(css).toContain('var(--encore-space-touch)');
+  expect(css).toContain('@keyframes disc-spin');
+  expect(css).toContain('background-clip: text');
   expect(css).toContain("font-family: 'Figtree Variable'");
   expect(css).toContain("font-family: 'Bricolage Grotesque Variable'");
   expect(css).toMatch(

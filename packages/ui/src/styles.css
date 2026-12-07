@@ -8,6 +8,31 @@
 /* The app's Tailwind build must also see the classes used inside this package. */
 @source '.';
 
+@theme inline {
+  --animate-disc-spin: disc-spin var(--encore-duration-spin) linear infinite;
+
+  @keyframes disc-spin {
+    to {
+      rotate: 360deg;
+    }
+  }
+}
+
+/*
+ * Karaoke fill for LyricLine. Inline + background-clip, so wrapped lines fill one after another in
+ * reading order. The stops run past both ends by the feather width: 0 is fully unsung, 1 fully sung.
+ */
+@utility lyric-sweep {
+  --lyric-edge: calc(var(--lyric-progress) * (100% + var(--lyric-feather)));
+  background-image: linear-gradient(
+    90deg,
+    var(--lyric-sung) calc(var(--lyric-edge) - var(--lyric-feather)),
+    var(--lyric-unsung) var(--lyric-edge)
+  );
+  background-clip: text;
+  color: transparent;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
