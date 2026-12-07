@@ -11,8 +11,6 @@ on:
       - bun.lock
       - turbo.json
       - tsconfig.base.json
-      - .oxlintrc.json
-      - .oxfmtrc.jsonc
   push:
     branches: [main]
     paths: *paths
@@ -42,11 +40,8 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      - name: Format
-        run: bun run format:check
-      # The filters keep Turborepo off the Go workspaces: go.yml and desktop.yml cover them.
-      - name: Lint
-        run: bun run lint --filter=./apps/web --filter='./packages/*'
+      # Format and oxlint run repo-wide in lint.yml. The filters keep Turborepo off the Go
+      # workspaces: go.yml and desktop.yml cover them.
       - name: Typecheck
         run: bun run typecheck --filter=./apps/web --filter='./packages/*'
       - name: Test
