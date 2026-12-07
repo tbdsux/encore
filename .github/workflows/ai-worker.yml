@@ -1,0 +1,57 @@
+# Optional AI separator worker (plan §11.3).
+name: AI worker
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/ai-worker.yml
+      - workers/ai-separator/**
+      # Tests check the job states and song id pattern against the protocol.
+      - packages/protocol/**
+      - mise.toml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: workers/ai-separator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # mise.toml is the single source of toolchain versions; setup-uv cannot read it.
+      - name: Read uv version
+        id: uv
+        working-directory: .
+        run: |
+          version=$(sed -n 's/^uv = "\(.*\)"$/\1/p' mise.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          working-directory: workers/ai-separator
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check
+      - name: Format
+        run: uv run ruff format --check
+      - name: Test
+        run: uv run pytest
+      - name: Build image
+        run: docker build -t encore-ai-separator .

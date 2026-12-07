@@ -1,0 +1,63 @@
+# MyGo desktop app (plan §11.3). macOS only for now; Windows and Linux join with their first builds.
+name: Desktop
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/desktop.yml
+      - apps/desktop/**
+      - core/**
+      - apps/web/**
+      - go.work*
+      - .golangci.yml
+      - package.json
+      - bun.lock
+      - turbo.json
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: apps/desktop/go.sum
+      - run: bun install --frozen-lockfile
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15
+          working-directory: apps/desktop
+      - name: Test
+        run: go test ./...
+        working-directory: apps/desktop
+        env:
+          CGO_ENABLED: '0'
+      # Builds apps/web first (Turborepo), then packages the app with `mygo build`.
+      - name: Build
+        run: bun run build --filter=@encore/desktop
+      # `mygo build` regenerates apps/web/src/mygo.gen.ts from the bound Go methods.
+      - name: Generated bindings are up to date
+        run: git diff --exit-code

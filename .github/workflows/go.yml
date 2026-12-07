@@ -1,0 +1,66 @@
+# Go core and self-hosted server (plan §11.3). The desktop module runs in desktop.yml.
+name: Go
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/go.yml
+      - core/**
+      - apps/server/**
+      # core/api tests check the protocol version.
+      - packages/protocol/**
+      - go.work*
+      - .golangci.yml
+      - .dockerignore
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  module:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [core, apps/server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15
+          working-directory: ${{ matrix.module }}
+      - name: Test
+        run: go test ./...
+      - name: Build
+        run: go build -o /dev/null ./...
+
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -f apps/server/Dockerfile -t encore-server .
