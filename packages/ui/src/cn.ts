@@ -1,5 +1,18 @@
 import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+// Named theme values from @encore/tokens' theme.gen.css (and disc-spin from styles.css) that
+// tailwind-merge's defaults lack. cn.test.ts checks every value theme.gen.css emits merges.
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      'font-weight': ['regular', 'medium', 'semibold', 'bold', 'heavy'],
+      ease: ['standard', 'emphasized', 'exit'],
+      spacing: ['touch'],
+      animate: ['disc-spin'],
+    },
+  },
+});
 
 /** Joins class names and lets later Tailwind classes override earlier ones. */
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
