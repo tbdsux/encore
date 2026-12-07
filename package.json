@@ -32,7 +32,30 @@
   "commitlint": {
     "extends": [
       "@commitlint/config-conventional"
-    ]
+    ],
+    "rules": {
+      "scope-enum": [
+        1,
+        "always",
+        [
+          "web",
+          "ui",
+          "tokens",
+          "protocol",
+          "audio-web",
+          "core",
+          "server",
+          "desktop",
+          "apple",
+          "android",
+          "ai-worker",
+          "tooling",
+          "ci",
+          "deps",
+          "go"
+        ]
+      ]
+    }
   },
   "packageManager": "bun@1.4.4"
 }
