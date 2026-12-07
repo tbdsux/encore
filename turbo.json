@@ -1,6 +1,12 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
-  "globalDependencies": ["tsconfig.base.json"],
+  "globalDependencies": [
+    "tsconfig.base.json",
+    ".golangci.yml",
+    "go.work",
+    "go.work.sum",
+    "mise.toml"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
