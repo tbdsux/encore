@@ -1,0 +1,12 @@
+# Build context is the repository root (apps/server/Dockerfile). Keep it to sources: images
+# install and build everything themselves.
+.git
+**/node_modules
+**/.turbo
+**/dist
+**/build
+**/.mygo
+apps/server/bin
+apps/server/data
+apps/server/web
+apps/desktop/web
