@@ -21,23 +21,23 @@ bun install
 | Xcode                                                               | 27.2 (Swift 6.4)              | `apps/apple`                                           |
 | Docker                                                              | any recent                    | Building the server and worker images                  |
 
-Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, and the `go` line in `go.work` equal to `go` there: CI reads Bun, Go and uv versions from those three files. The golangci-lint and Xcode versions are set in the workflows.
+Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, the `go` line in `go.work` equal to `go` there, and the `oven/bun`, `golang` and `python` base image tags in the Dockerfiles equal to their `mise.toml` versions. CI reads Bun, Go and uv versions from `package.json`, `go.work` and `mise.toml`, and `lint.yml` fails when these pins differ. The same goes for the golangci-lint `version:` in `go.yml` and `desktop.yml`, which must match the major.minor of `golangci-lint` in `mise.toml`. The Xcode version is set in `apple.yml`.
 
 ## Workspace map
 
-| Path                    | Toolchain             | CI workflow     |
-| :---------------------- | :-------------------- | :-------------- |
-| `packages/protocol/`    | Bun (TypeScript)      | `web.yml`       |
-| `packages/tokens/`      | Bun (TypeScript)      | `web.yml`       |
-| `packages/ui/`          | Bun (React, Tailwind) | `web.yml`       |
-| `packages/audio-web/`   | Bun (TypeScript)      | `web.yml`       |
-| `apps/web/`             | Bun (TanStack Start)  | `web.yml`       |
-| `core/`                 | Go                    | `go.yml`        |
-| `apps/server/`          | Go + Docker           | `go.yml`        |
-| `apps/desktop/`         | Go (MyGo) + Bun       | `desktop.yml`   |
-| `apps/apple/`           | Swift                 | `apple.yml`     |
-| `apps/android/`         | Kotlin (planned)      | none yet        |
-| `workers/ai-separator/` | Python (uv) + Docker  | `ai-worker.yml` |
+| Path                    | Toolchain             | CI workflow                  |
+| :---------------------- | :-------------------- | :--------------------------- |
+| `packages/protocol/`    | Bun (TypeScript)      | `web.yml`                    |
+| `packages/tokens/`      | Bun (TypeScript)      | `web.yml`                    |
+| `packages/ui/`          | Bun (React, Tailwind) | `web.yml`                    |
+| `packages/audio-web/`   | Bun (TypeScript)      | `web.yml`                    |
+| `apps/web/`             | Bun (TanStack Start)  | `web.yml`                    |
+| `core/`                 | Go                    | `go.yml`                     |
+| `apps/server/`          | Go + Docker           | `go.yml`, `server-image.yml` |
+| `apps/desktop/`         | Go (MyGo) + Bun       | `desktop.yml`                |
+| `apps/apple/`           | Swift                 | `apple.yml`                  |
+| `apps/android/`         | Kotlin (planned)      | none yet                     |
+| `workers/ai-separator/` | Python (uv) + Docker  | `ai-worker.yml`              |
 
 ### One-way dependencies
 
@@ -66,7 +66,7 @@ bun run build        # build everything, cached by Turborepo
 bun run dev          # web app on :3000 and Go server on :8080
 ```
 
-Narrow any Turborepo task with `--filter`, e.g. `bun run test --filter=@encore/ui`. Without Go installed, run the steps as web CI does: `bun run format:check`, then `lint`, `typecheck`, `test` and `build`, each with `--filter=./apps/web --filter='./packages/*'`.
+Narrow any Turborepo task with `--filter`, e.g. `bun run test --filter=@encore/ui`. Without Go installed, run the steps as CI does: `bun run format:check`, then `lint`, `typecheck`, `test` and `build`, each with `--filter=./apps/web --filter='./packages/*'`.
 
 ### Go
 
@@ -139,18 +139,20 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 3. Open a PR against `main` and fill in the template.
 4. CI runs only the workflows whose paths changed (plan §11.3); all must pass before merge.
 
-| Workflow        | Runs when these change                                                                                                                 | What it runs                                                                                   |
-| :-------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| `web.yml`       | `apps/web/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`, oxlint and oxfmt config) | Format check, oxlint, typecheck, tests, build, generated-files check (Linux)                   |
-| `go.yml`        | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`, `.dockerignore`                                      | golangci-lint, `go test`, `go build` for `core` and `apps/server`; server Docker image (Linux) |
-| `desktop.yml`   | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`                     | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)        |
-| `apple.yml`     | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                          | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                  |
-| `ai-worker.yml` | `workers/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                                         | `uv sync --locked`, ruff check and format check, pytest, worker Docker image (Linux)           |
-| `commits.yml`   | every PR                                                                                                                               | commitlint over the PR's commits (skipped for Dependabot)                                      |
+| Workflow           | Runs when these change                                                                                                       | What it runs                                                                                                                |
+| :----------------- | :--------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `lint.yml`         | every PR and push to `main`                                                                                                  | oxfmt check and oxlint over the whole repository; toolchain pins (`package.json`, `go.work`, Dockerfiles) match `mise.toml` |
+| `web.yml`          | `apps/web/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`)                | Typecheck, tests, build, generated-files check (Linux)                                                                      |
+| `go.yml`           | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`                                             | golangci-lint, `go test`, `go build` for `core` and `apps/server` (Linux)                                                   |
+| `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore` | Server Docker image, which embeds the web build (Linux)                                                                     |
+| `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`           | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
+| `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
+| `ai-worker.yml`    | `workers/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                               | `uv sync --locked`, ruff check and format check, pytest, worker Docker image (Linux)                                        |
+| `commits.yml`      | every PR                                                                                                                     | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 
-Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml`, so run `bun run format:check` yourself.
+Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml` and `lint.yml`.
 
-Dependabot opens weekly PRs: one grouped PR of minor and patch updates per ecosystem (Bun, Go modules, uv, Docker base images, GitHub Actions), majors one by one, as `build(deps)` or `ci(deps)` commits.
+Dependabot opens weekly PRs: one grouped PR of minor and patch updates per ecosystem (Bun, Go modules, uv, Docker base images, GitHub Actions), majors one by one, as `build(deps)` or `ci(deps)` commits. Docker base images are the pinned toolchains, so they get patch updates only; finish such a PR by bumping the same versions in `mise.toml`, `packageManager` and `go.work`, or `lint.yml` fails.
 
 When you add or change a workflow: pin each action to a full commit SHA with its version in a comment, keep `permissions: contents: read` (widen per job only when needed), check out with `persist-credentials: false`, list the workflow file and the root config it reads in its `paths`, and run `actionlint` and `zizmor .github/` before pushing.
 
