@@ -7,6 +7,18 @@
     "go.work.sum",
     "mise.toml"
   ],
+  "globalEnv": ["GO*"],
+  "globalPassThroughEnv": [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "ENCORE_*"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
