@@ -1,0 +1,50 @@
+import { describe, expect, test } from 'bun:test';
+
+import { lyrics } from './mock';
+import { lineProgress, visibleLines } from './playback';
+
+const [first] = lyrics.lines;
+
+describe('lineProgress', () => {
+  test('is 0 before the line and 1 after it', () => {
+    expect(lineProgress(first!, 0)).toBe(0);
+    expect(lineProgress(first!, 4000)).toBe(1);
+  });
+
+  test('fills word by word, by characters', () => {
+    // "Light " (6 of 24 characters) is sung by 1400 ms, then half of "the " (2 more).
+    expect(lineProgress(first!, 1400)).toBeCloseTo(6 / 24);
+    expect(lineProgress(first!, 1500)).toBeCloseTo(8 / 24);
+  });
+
+  test('sweeps evenly through a line-timed line', () => {
+    const line = {
+      id: 'x',
+      singer: 'A' as const,
+      lane: 0 as const,
+      text: 'la la',
+      startMs: 0,
+      endMs: 1000,
+    };
+    expect(lineProgress(line, 250)).toBe(0.25);
+  });
+});
+
+/** Visible line ids at `ms`, `*` marking the ones being sung. */
+const ids = (ms: number) =>
+  visibleLines(lyrics.lines, ms).map(({ line, active }) => `${line.id}${active ? '*' : ''}`);
+
+describe('visibleLines', () => {
+  test('shows the line being sung and the next one', () => {
+    expect(ids(0)).toEqual(['l1']);
+    expect(ids(2000)).toEqual(['l1*', 'l2']);
+  });
+
+  test('keeps overlapping duet lines in lane order', () => {
+    expect(ids(3600)).toEqual(['l1*', 'l2*', 'l3']);
+  });
+
+  test('previews the next line through an interlude', () => {
+    expect(ids(10_000)).toEqual(['l3']);
+  });
+});
