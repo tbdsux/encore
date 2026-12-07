@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { compile } from '@tailwindcss/node';
 
+import { focusRing } from './cn';
+
 const path = fileURLToPath(new URL('styles.css', import.meta.url));
 const compiler = await compile(await Bun.file(path).text(), {
   base: dirname(path),
@@ -42,4 +44,14 @@ test('styles.css builds token utilities, fonts and the disc spin', () => {
 
 test('Tailwind default palette is replaced by the tokens', () => {
   expect(compiler.build(['bg-red-500', 'rounded-3xl'])).not.toMatch(/\.bg-red-500|\.rounded-3xl/);
+});
+
+test('focusRing draws a solid gold outline on :focus-visible', () => {
+  // outline-none sets --tw-outline-style: none, and outline-2 reads it, so focus must set it back.
+  const focused = [...compiler.build(focusRing.split(' ')).matchAll(/:focus-visible \{([^}]*)\}/g)]
+    .map((rule) => rule[1])
+    .join('');
+  expect(focused).toMatch(/--tw-outline-style: solid;\s*outline-style: solid;/);
+  expect(focused).toContain('outline-width: 2px;');
+  expect(focused).toContain('outline-color: var(--encore-color-focus);');
 });
