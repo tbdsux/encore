@@ -1,0 +1,97 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+out/
+.output/
+coverage/
+*.tsbuildinfo
+
+# Tool caches
+.turbo/
+.cache/
+.eslintcache
+
+# Go binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Xcode / SwiftPM
+DerivedData/
+xcuserdata/
+.build/
+.swiftpm/
+
+# Gradle / Android / IntelliJ
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Environment (commit only the example)
+.env
+.env.*
+!.env.example
+
+# ML model weights: downloaded at runtime, never committed (plan §11.3)
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.gguf
+*.h5
+*.bin
+
+# Large audio/video samples (plan §11.3)
+*.mp3
+*.flac
+*.wav
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.ksong
+# ...except tiny test fixtures
+!**/testdata/**
+!**/fixtures/**
+
+# Editors & OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+*.swp
+
+# Logs
+*.log
+
+# Local tool overrides
+mise.local.toml
+lefthook-local.yml

@@ -1,0 +1,8 @@
+# Single source for toolchain versions: `mise install` provisions all of them.
+# Keep `bun` in sync with `packageManager` in package.json.
+[tools]
+bun = "1.4.4"
+node = "24.22.1"
+go = "1.27.3"
+python = "3.15.2"
+uv = "0.13.12"
