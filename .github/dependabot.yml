@@ -38,13 +38,17 @@ updates:
     commit-message:
       prefix: build(deps)
 
-  # Base images. Keep oven/bun in step with `packageManager` and golang with go.work.
+  # Base images are the pinned toolchains (Bun, Go, Python), so patch bumps only: move a minor
+  # by hand. lint.yml fails these PRs until mise.toml, `packageManager` and go.work match.
   - package-ecosystem: docker
     directories: [/apps/server, /workers/ai-separator]
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       minor-and-patch:
         update-types: [minor, patch]
