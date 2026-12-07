@@ -1,0 +1,39 @@
+# Self-hosted server Docker image (plan §11.3). Its own workflow because it builds both the Go
+# server and the embedded web app, so it watches both sets of inputs; go.yml keeps the Go-only ones.
+name: Server image
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/server-image.yml
+      - apps/server/**
+      - core/**
+      # The web stage installs and builds apps/web with the Dockerfile's own Bun.
+      - apps/web/**
+      - packages/**
+      - package.json
+      - bun.lock
+      - tsconfig.base.json
+      - .dockerignore
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -f apps/server/Dockerfile -t encore-server .

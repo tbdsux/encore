@@ -1,4 +1,5 @@
-# Go core and self-hosted server (plan §11.3). The desktop module runs in desktop.yml.
+# Go core and self-hosted server (plan §11.3). The desktop module runs in desktop.yml, the server
+# image in server-image.yml.
 name: Go
 
 on:
@@ -11,7 +12,6 @@ on:
       - packages/protocol/**
       - go.work*
       - .golangci.yml
-      - .dockerignore
   push:
     branches: [main]
     paths: *paths
@@ -53,14 +53,3 @@ jobs:
         run: go test ./...
       - name: Build
         run: go build -o /dev/null ./...
-
-  image:
-    name: Server image
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build image
-        run: docker build -f apps/server/Dockerfile -t encore-server .
