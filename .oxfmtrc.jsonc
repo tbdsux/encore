@@ -19,6 +19,11 @@
   // Deterministic import order and package.json key order; ends review bikeshedding.
   "sortImports": true,
   "sortPackageJson": true,
+  // Tailwind class order (as prettier-plugin-tailwindcss), read from the UI kit's theme.
+  "sortTailwindcss": {
+    "stylesheet": "./packages/ui/src/styles.css",
+    "functions": ["cn"],
+  },
   "ignorePatterns": [
     // The architecture plan is hand-authored; keep it byte-for-byte.
     "plan.md",

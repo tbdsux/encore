@@ -1,0 +1,19 @@
+/* Encore UI: the one stylesheet the app imports (`@import '@encore/ui/styles.css';`). */
+@import 'tailwindcss';
+@import '@encore/tokens/tokens.css';
+@import '@encore/tokens/theme.css';
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/bricolage-grotesque/wdth.css';
+
+/* The app's Tailwind build must also see the classes used inside this package. */
+@source '.';
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-surface-base font-sans text-fg-primary antialiased;
+  }
+}
