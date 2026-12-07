@@ -8,28 +8,30 @@ The full architecture lives in [plan.md](plan.md).
 
 Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which each directory's feature work lands.
 
-| Path                    | Stack                              | Role                                                                    | Phase |
-| :---------------------- | :--------------------------------- | :---------------------------------------------------------------------- | :---- |
-| `core/`                 | Go (`CGO_ENABLED=0`)               | Shared backend library for `apps/server` and `apps/desktop`             | 1     |
-| `core/library/`         | Go                                 | Folder watcher, `.ksong` reader/writer, legacy importers                | 1     |
-| `core/index/`           | Go + `modernc.org/sqlite`          | FTS5 search index, playlists, history, sync manifest                    | 1     |
-| `core/lyrics/`          | Go                                 | Tag and sidecar lyric parsers, LRCLIB client and mirror                 | 1     |
-| `core/sources/`         | Go                                 | Media source connectors, `yt-dlp` adapter, stream proxy, downloader     | 1     |
-| `core/api/`             | Go                                 | `/api/v1` REST, byte-range streaming, WebSocket handler, mDNS           | 1     |
-| `core/party/`           | Go                                 | Party rooms, singer rotation, guest tokens, host PIN                    | 2     |
-| `core/ai/`              | Go                                 | Idle-queue scheduler and client for the AI worker                       | 3     |
-| `apps/web/`             | TanStack Start (SPA + PWA)         | The single React frontend: player, guest remote, stage, editor          | 1     |
-| `apps/desktop/`         | MyGo                               | Desktop hub wrapping `core/*` and `apps/web`                            | 1     |
-| `apps/server/`          | Go binary + Docker                 | Standalone self-hosted server embedding the web build                   | 3     |
-| `apps/apple/`           | Swift + SwiftUI                    | iOS/iPadOS (phase 3) and tvOS (phase 4) on a shared Swift package       | 3–4   |
-| `apps/android/`         | Kotlin + Jetpack Compose           | Android (phase 3) and Android TV / Fire TV (phase 4) on a shared module | 3–4   |
-| `packages/protocol/`    | OpenAPI + AsyncAPI + JSON Schema   | `.ksong`, REST and WebSocket contracts; source for generated types      | 1     |
-| `packages/tokens/`      | JSON → CSS / Swift / Kotlin        | Design tokens shared by every platform                                  | 1     |
-| `packages/ui/`          | Base UI + Tailwind CSS             | Owned shadcn-style design system ([DESIGN.md](packages/ui/DESIGN.md))   | 1     |
-| `packages/audio-web/`   | TypeScript + WASM (`AudioWorklet`) | Stem mixer, pitch/tempo engine, media clock                             | 1     |
-| `workers/ai-separator/` | Python                             | Optional stem separation and pitch extraction worker                    | 3     |
+| Path                    | Stack                              | Role                                                                  | Phase |
+| :---------------------- | :--------------------------------- | :-------------------------------------------------------------------- | :---- |
+| `core/`                 | Go (`CGO_ENABLED=0`)               | Shared backend library for `apps/server` and `apps/desktop`           | 1     |
+| `core/library/`         | Go                                 | Folder watcher, `.ksong` reader/writer, legacy importers              | 1     |
+| `core/index/`           | Go + `modernc.org/sqlite`          | FTS5 search index, playlists, history, sync manifest                  | 1     |
+| `core/lyrics/`          | Go                                 | Tag and sidecar lyric parsers, LRCLIB client and mirror               | 1     |
+| `core/sources/`         | Go                                 | Media source connectors, `yt-dlp` adapter, stream proxy, downloader   | 1     |
+| `core/api/`             | Go                                 | `/api/v1` REST, byte-range streaming, WebSocket handler, mDNS         | 1     |
+| `core/party/`           | Go                                 | Party rooms, singer rotation, guest tokens, host PIN                  | 2     |
+| `core/ai/`              | Go                                 | Idle-queue scheduler and client for the AI worker                     | 3     |
+| `apps/web/`             | TanStack Start (SPA + PWA)         | The single React frontend: player, guest remote, stage, editor        | 1     |
+| `apps/desktop/`         | MyGo                               | Desktop hub wrapping `core/*` and `apps/web`                          | 1     |
+| `apps/server/`          | Go binary + Docker                 | Standalone self-hosted server embedding the web build                 | 3     |
+| `apps/apple/`           | Swift + SwiftUI                    | iOS/iPadOS (phase 3) and tvOS (phase 4) on the `KaraokeCore` package  | 3–4   |
+| `apps/android/`         | Kotlin + Jetpack Compose           | Android (phase 3) and Android TV / Fire TV (phase 4), planned only    | 3–4   |
+| `packages/protocol/`    | OpenAPI + AsyncAPI + JSON Schema   | `.ksong`, REST and WebSocket contracts; source for generated types    | 1     |
+| `packages/tokens/`      | JSON → CSS / Swift / Kotlin        | Design tokens shared by every platform                                | 1     |
+| `packages/ui/`          | Base UI + Tailwind CSS             | Owned shadcn-style design system ([DESIGN.md](packages/ui/DESIGN.md)) | 1     |
+| `packages/audio-web/`   | TypeScript + WASM (`AudioWorklet`) | Stem mixer, pitch/tempo engine, media clock                           | 1     |
+| `workers/ai-separator/` | Python                             | Optional stem separation and pitch extraction worker                  | 3     |
 
 JS/TS workspaces (`apps/web`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work` and also are Bun workspaces, so Turborepo runs their lint, vet, tests and builds too. Go module paths use the placeholder `github.com/encore-karaoke/encore/<dir>` until the project has a GitHub organization.
+
+The native apps and the AI worker stay outside Bun and Turborepo, so `bun run check` never needs Xcode, Android Studio or Python: `apps/apple` is a Swift package, `apps/android` a README until its Gradle project lands, and `workers/ai-separator` a uv project. Each runs its own commands (below) and gets its own path-filtered CI.
 
 ## Prerequisites
 
@@ -37,8 +39,8 @@ Versions are pinned in [mise.toml](mise.toml). With [mise](https://mise.jdx.dev)
 
 - Bun 1.4 and Node.js 24 (JS/TS tooling)
 - Go 1.27 and [golangci-lint](https://golangci-lint.run) 2 (core, server, desktop)
-- Python 3.15 + uv 0.13 (AI worker only)
-- Xcode with Swift 6.4 (Apple apps only), Android Studio (Android apps only)
+- uv 0.13 and Python 3.14 (AI worker only; `uv sync` installs that Python if missing)
+- Xcode 27 with Swift 6.4 (Apple apps only), Android Studio (Android apps only, from Phase 3)
 
 ## Common commands
 
@@ -96,6 +98,33 @@ bun run --cwd apps/desktop dev
 ```
 
 Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app.
+
+### Apple apps (`apps/apple`)
+
+```bash
+cd apps/apple/KaraokeCore
+swift build
+swift test
+swift format lint -r --strict Package.swift Sources Tests
+```
+
+Builds and tests the shared `KaraokeCore` Swift package (`.ksong` models, plus the SwiftUI design tokens linked in from `packages/tokens`) on the Mac; `xcodebuild -scheme KaraokeCore -destination 'generic/platform=iOS' build` compiles it for iOS or tvOS. The iOS and tvOS app targets arrive in Phase 3/4: see [apps/apple/README.md](apps/apple/README.md).
+
+### Android apps (`apps/android`)
+
+Nothing to build yet: [apps/android/README.md](apps/android/README.md) lays out the planned Gradle modules (`:core-karaoke`, `:app-mobile`, `:app-tv`).
+
+### AI worker (`workers/ai-separator`)
+
+```bash
+cd workers/ai-separator
+uv sync
+uv run ruff check && uv run ruff format --check
+uv run pytest
+docker build -t encore-ai-separator .
+```
+
+The optional stem separation and pitch worker. For now its CLI (`uv run ai-separator request.json`) validates a job request and reports `no models installed`; models download at runtime, never into git or the image. See [workers/ai-separator/README.md](workers/ai-separator/README.md).
 
 ## Conventions
 
