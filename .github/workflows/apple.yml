@@ -6,7 +6,7 @@ on:
     paths: &paths
       - .github/workflows/apple.yml
       - apps/apple/**
-      # Tests decode the protocol fixtures; EncoreTokens links the generated Swift tokens.
+      # Tests decode the protocol manifest fixture; EncoreTokens links the generated Swift tokens.
       - packages/protocol/**
       - packages/tokens/**
   push:

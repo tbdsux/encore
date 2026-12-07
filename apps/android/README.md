@@ -27,7 +27,7 @@ Both apps depend only on `:core-karaoke`; it never depends on them. Releases are
 ## Shared sources, single copies
 
 - **Design tokens.** `packages/tokens` generates `packages/tokens/src/EncoreTokens.gen.kt` (Compose constants in package `encore.tokens`). `:core-karaoke` adds that one file to its `main` Kotlin source set straight from `packages/tokens/src`: Gradle, unlike SwiftPM, compiles sources outside the module directory, so there is no copy and no symlink. The apps bundle the Figtree and Bricolage Grotesque fonts (OFL) under `res/font`.
-- **Protocol.** Kotlin models are generated at build time into `build/generated` from `packages/protocol/schemas/*.schema.json`, `openapi.yaml` (REST) and `asyncapi.yaml` (room events), never committed by hand. Tests decode `packages/protocol/fixtures/*.json` in place, as the Go, TypeScript and Swift tests do, so a contract change breaks every client the same way.
+- **Protocol.** Kotlin models are generated at build time into `build/generated` from `packages/protocol/schemas/*.schema.json`, `openapi.yaml` (REST) and `asyncapi.yaml` (room events), never committed by hand. Tests decode `packages/protocol/fixtures/*.json` in place, as the TypeScript tests do, so a contract change breaks this client too. (Swift decodes only `manifest.json` so far, and no Go test reads the fixtures yet.)
 
 ## Commands (once the Gradle project exists)
 

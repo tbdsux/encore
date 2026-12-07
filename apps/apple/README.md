@@ -34,7 +34,7 @@ These toolchains are not part of `bun run check` or Turborepo, so contributors w
 ## Shared sources, single copies
 
 - **Design tokens.** `Sources/EncoreTokens/EncoreTokens.gen.swift` is a symlink to `packages/tokens/src/EncoreTokens.gen.swift`. SwiftPM only compiles sources inside the package root (a target `path` cannot point at `../../packages`), and making the generator write a second copy here would commit the same file twice and let the copies drift. The symlink is one entry in git, `bun run generate` updates it in place, and SwiftPM and Xcode follow it. `swift format` skips symlinks unless given `--follow-symlinks`, so the lint never flags generated code. On Windows, clone with `git config core.symlinks true` (building needs a Mac anyway).
-- **Protocol fixture.** `ManifestTests` decodes `packages/protocol/fixtures/manifest.json` in place (a path relative to `#filePath`), so it always checks the same fixture as the TypeScript and Go tests.
+- **Protocol fixture.** `ManifestTests` decodes `packages/protocol/fixtures/manifest.json` in place (a path relative to `#filePath`), so it always checks the same fixture as the TypeScript tests. No Go test reads the fixtures yet.
 - **Models.** `Manifest.swift` mirrors `manifest.schema.json` by hand. Swift codegen from the schemas and OpenAPI arrives with the API client; until then, a schema change needs the same edit here.
 
 ## App targets (Phase 3/4)
