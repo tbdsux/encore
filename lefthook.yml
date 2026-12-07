@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./node_modules/lefthook/schema.json
+# Hooks install on `bun install` (root `prepare` script). Skip once with `LEFTHOOK=0 git commit ...`.
+
+pre-commit:
+  jobs:
+    # Both tools skip file types they don't handle, so no glob list to keep in sync.
+    - name: format
+      run: bun x oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: lint
+      run: bun x oxlint --fix --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: bun x commitlint --edit {1}
