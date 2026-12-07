@@ -1,3 +1,5 @@
+import { Stage } from './mygo.gen';
+
 /**
  * What the shared UI needs from its host (plan §8.4). Backend features go through the Go API;
  * only host-specific capabilities (Stage window, native folder picker, LAN server toggle) live here.
@@ -20,11 +22,13 @@ export const webPlatform: PlatformAdapter = {
   openStage: () => void window.open('/stage', 'encore-stage'),
 };
 
+/** The MyGo webview (apps/desktop), through the typed bindings `mygo generate` writes. */
+export const desktopPlatform: PlatformAdapter = {
+  kind: 'desktop',
+  openStage: () => void Stage.open(),
+};
+
 /** The adapter for the host this page runs in. */
 export function usePlatform(): PlatformAdapter {
-  if (detectPlatform() === 'desktop') {
-    // Step 5 seam: return the MyGo adapter, built on the bindings from `mygo generate`, here.
-    // Until apps/desktop exists the desktop webview behaves like a browser tab.
-  }
-  return webPlatform;
+  return detectPlatform() === 'desktop' ? desktopPlatform : webPlatform;
 }
