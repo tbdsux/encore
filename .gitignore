@@ -22,6 +22,15 @@ coverage/
 *.dylib
 *.test
 *.out
+apps/server/bin/
+apps/server/data/
+# Web build copied in for go:embed; .gitkeep keeps the directory compiling without one
+apps/server/web/*
+apps/desktop/web/*
+!apps/server/web/.gitkeep
+!apps/desktop/web/.gitkeep
+# MyGo dev app
+.mygo/
 
 # Python
 .venv/

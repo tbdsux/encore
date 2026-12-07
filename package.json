@@ -3,15 +3,16 @@
   "private": true,
   "workspaces": [
     "apps/*",
+    "core",
     "packages/*"
   ],
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
+    "dev": "turbo run dev --filter=!@encore/desktop",
     "generate": "turbo run generate",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "oxlint --no-error-on-unmatched-pattern",
+    "lint": "oxlint --no-error-on-unmatched-pattern && turbo run lint",
     "lint:fix": "oxlint --fix --no-error-on-unmatched-pattern",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
