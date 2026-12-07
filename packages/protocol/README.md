@@ -26,7 +26,7 @@ bun run test       # validate fixtures and specs; fails if src/*.gen.ts is stale
 bun run typecheck
 ```
 
-`src/manifest.gen.ts`, `lyrics.gen.ts` and `pitch.gen.ts` come from the JSON Schemas; `src/api.gen.ts` holds the OpenAPI `paths` / `components` / `operations` types. Room WebSocket payload types (from `asyncapi.yaml`) are not generated yet; Go, Swift and Kotlin codegen arrives with those clients.
+`src/manifest.gen.ts`, `lyrics.gen.ts` and `pitch.gen.ts` come from the JSON Schemas; `src/api.gen.ts` holds the OpenAPI `paths` / `components` / `operations` types and imports `Manifest` / `Lyrics` from those files instead of re-deriving them, so API responses and bundle files share one type (a test fails if they diverge). Room WebSocket payload types (from `asyncapi.yaml`) are not generated yet; Go, Swift and Kotlin codegen arrives with those clients.
 
 `openapi-typescript` needs the TypeScript 5/6 compiler API, which TypeScript 7 no longer ships, so this package aliases `typescript` to `@typescript/typescript6` for the generator only. `tsc` still resolves to TypeScript 7 from the root.
 
