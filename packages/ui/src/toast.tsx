@@ -7,13 +7,13 @@ import { CloseIcon } from './icons';
 /** `const toast = useToast(); toast.add({ title: 'Added to queue' })`; needs a ToastProvider above. */
 export const useToast = Toast.useToastManager;
 
-/** Holds the toast queue and renders it at the bottom of the screen, `--toast-offset` above it. */
+/** Holds the toast queue and renders it above the bottom safe area, plus `--toast-offset`. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Toast.Provider>
       {children}
       <Toast.Portal>
-        <Toast.Viewport className="fixed inset-x-4 bottom-[calc(1rem+var(--toast-offset,0px))] z-50 flex flex-col-reverse gap-2 outline-none sm:right-6 sm:bottom-[calc(1.5rem+var(--toast-offset,0px))] sm:left-auto sm:w-90">
+        <Toast.Viewport className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom,0px)+var(--toast-offset,0px))] z-50 flex flex-col-reverse gap-2 outline-none sm:right-6 sm:bottom-[calc(1.5rem+env(safe-area-inset-bottom,0px)+var(--toast-offset,0px))] sm:left-auto sm:w-90">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

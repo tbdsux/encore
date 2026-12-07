@@ -5,7 +5,7 @@ html:has([data-theme='stage']) {
   font-size: clamp(16px, 1.3vw, 40px);
 }
 
-/* Toasts clear the Guest Remote's now-playing bar. */
+/* Toasts clear the Guest Remote's now-playing bar; ToastProvider adds the safe-area inset under it. */
 :root:has([data-mini-player]) {
   --toast-offset: 4.5rem;
 }
