@@ -9,6 +9,8 @@ Authoritative contracts shared by every Encore client and the Go core (plan §11
 | `asyncapi.yaml`         | AsyncAPI 3.1 for the `/ws/room/:roomId` WebSocket; reuses shapes from OpenAPI |
 | `fixtures/`             | One valid example each (a short word-timed duet), checked by the tests        |
 | `src/index.ts`          | `PROTOCOL_VERSION`, reported by `GET /api/v1/system/info`                     |
+| `src/*.gen.ts`          | Generated TypeScript types (committed), re-exported from `src/index.ts`       |
+| `scripts/generate.ts`   | Codegen: `json-schema-to-typescript` and `openapi-typescript`                 |
 
 A `.ksong` bundle holds `manifest.json` at its root; every other file is listed in the manifest's `assets` with its bundle-relative path and SHA-256.
 
@@ -16,12 +18,17 @@ A `.ksong` bundle holds `manifest.json` at its root; every other file is listed 
 
 `PROTOCOL_VERSION` is the major version of both API specs (`info.version`); a test keeps them in step. Bump all three on a breaking change. The `.ksong` files carry their own `schemaVersion` / `formatVersion`.
 
-## Commands
+## Generated types
 
 ```bash
-bun run test       # validate fixtures against the schemas, and both API specs
+bun run generate   # rewrite src/*.gen.ts after editing a schema or openapi.yaml
+bun run test       # validate fixtures and specs; fails if src/*.gen.ts is stale
 bun run typecheck
 ```
+
+`src/manifest.gen.ts`, `lyrics.gen.ts` and `pitch.gen.ts` come from the JSON Schemas; `src/api.gen.ts` holds the OpenAPI `paths` / `components` / `operations` types. Room WebSocket payload types (from `asyncapi.yaml`) are not generated yet; Go, Swift and Kotlin codegen arrives with those clients.
+
+`openapi-typescript` needs the TypeScript 5/6 compiler API, which TypeScript 7 no longer ships, so this package aliases `typescript` to `@typescript/typescript6` for the generator only. `tsc` still resolves to TypeScript 7 from the root.
 
 ## Package conventions
 

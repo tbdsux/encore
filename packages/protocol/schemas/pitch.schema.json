@@ -35,13 +35,15 @@
       "description": "Optional fine F0 reference: one `[midiFloat, confidence]` frame per `sampleIntervalMs`, starting at 0 ms. Confidence 0 marks an unvoiced frame.",
       "type": "array",
       "items": {
+        "$comment": "`items` + `maxItems` restate the pair for codegen that predates `prefixItems`.",
         "type": "array",
         "prefixItems": [
           { "type": "number", "minimum": 0, "maximum": 127 },
           { "type": "number", "minimum": 0, "maximum": 1 }
         ],
-        "items": false,
-        "minItems": 2
+        "items": { "type": "number" },
+        "minItems": 2,
+        "maxItems": 2
       }
     }
   },

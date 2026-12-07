@@ -7,6 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "generate": "bun scripts/generate.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
@@ -14,6 +15,9 @@
     "@asyncapi/parser": "3.6.6",
     "@readme/openapi-parser": "11.0.0",
     "ajv": "8.20.0",
-    "ajv-formats": "3.0.1"
+    "ajv-formats": "3.0.1",
+    "json-schema-to-typescript": "16.0.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

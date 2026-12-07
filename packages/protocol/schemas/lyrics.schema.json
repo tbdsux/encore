@@ -25,23 +25,13 @@
     "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },
     "interludes": { "type": "array", "items": { "$ref": "#/$defs/interlude" } }
   },
-  "allOf": [
-    {
-      "description": "Timed tiers: every line has a time window.",
-      "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word", "line"] } } },
-      "then": {
-        "properties": { "lines": { "items": { "required": ["startMs", "endMs"] } } }
-      }
-    },
-    {
-      "description": "Word and syllable tiers: every line has timed tokens.",
-      "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word"] } } },
-      "then": {
-        "properties": { "lines": { "items": { "required": ["tokens"] } } }
-      }
-    },
-    {
-      "description": "Syllable tier: every token has syllables.",
+  "$comment": "Nested if/then (not allOf) keeps codegen output a plain interface. Timed tiers need line windows, word/syllable tiers need tokens, the syllable tier needs syllables.",
+  "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word", "line"] } } },
+  "then": {
+    "properties": { "lines": { "items": { "required": ["startMs", "endMs"] } } },
+    "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word"] } } },
+    "then": {
+      "properties": { "lines": { "items": { "required": ["tokens"] } } },
       "if": { "properties": { "timingGranularity": { "const": "syllable" } } },
       "then": {
         "properties": {
@@ -51,7 +41,7 @@
         }
       }
     }
-  ],
+  },
   "$defs": {
     "readingGuide": {
       "title": "ReadingGuide",

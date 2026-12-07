@@ -52,6 +52,7 @@ Installs dependencies and the git hooks.
 | :-------------------------------- | :-------------------------------------------------- |
 | `bun run dev`                     | Start every workspace's dev server (Turborepo)      |
 | `bun run build`                   | Build all workspaces, cached by Turborepo           |
+| `bun run generate`                | Regenerate committed code (`*.gen.ts`)              |
 | `bun run typecheck`               | Type-check all workspaces                           |
 | `bun run test`                    | Run all workspace tests                             |
 | `bun run lint` / `lint:fix`       | Lint JS/TS with oxlint                              |
