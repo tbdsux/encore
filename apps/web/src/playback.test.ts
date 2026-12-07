@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { lyrics } from './mock';
-import { lineProgress, visibleLines } from './playback';
+import { lineProgress, tempoRange, visibleLines } from './playback';
 
 const [first] = lyrics.lines;
 
@@ -47,4 +47,13 @@ describe('visibleLines', () => {
   test('previews the next line through an interlude', () => {
     expect(ids(10_000)).toEqual(['l3']);
   });
+});
+
+test('tempoRange matches the protocol Tempo schema', async () => {
+  const asyncapi = new URL('../asyncapi.yaml', import.meta.resolve('@encore/protocol'));
+  const spec = Bun.YAML.parse(await Bun.file(asyncapi).text()) as {
+    components: { schemas: { Tempo: { minimum: number; maximum: number } } };
+  };
+  const { minimum, maximum } = spec.components.schemas.Tempo;
+  expect(tempoRange).toEqual({ min: minimum, max: maximum });
 });

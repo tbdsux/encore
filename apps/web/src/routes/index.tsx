@@ -26,7 +26,7 @@ import {
   toQueueItem,
 } from '../mock';
 import { usePlatform } from '../platform';
-import { formatTime, lineProgress, useSimulatedClock, visibleLines } from '../playback';
+import { formatTime, lineProgress, tempoRange, useSimulatedClock, visibleLines } from '../playback';
 
 export const Route = createFileRoute('/')({ component: Controller });
 
@@ -242,8 +242,7 @@ function NowPlaying() {
         <Slider
           label="Tempo"
           className="@lg:col-span-3"
-          min={0.5}
-          max={1.5}
+          {...tempoRange}
           step={0.05}
           defaultValue={1}
           format={{ style: 'percent' }}

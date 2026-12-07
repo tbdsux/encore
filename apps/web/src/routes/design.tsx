@@ -25,6 +25,7 @@ import { type ReactNode, useState } from 'react';
 
 import { NextIcon } from '../icons';
 import { coverUrl, library } from '../mock';
+import { tempoRange } from '../playback';
 
 export const Route = createFileRoute('/design')({ component: DesignKit });
 
@@ -150,8 +151,7 @@ function DesignKit() {
             />
             <Slider
               label="Tempo"
-              min={0.5}
-              max={1.5}
+              {...tempoRange}
               step={0.05}
               defaultValue={0.95}
               format={{ style: 'percent' }}

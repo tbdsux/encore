@@ -1,6 +1,9 @@
 import type { Line } from '@encore/protocol';
 import { useEffect, useRef, useState } from 'react';
 
+/** Tempo range of the protocol's `Tempo` schema (asyncapi.yaml); the hub rejects values outside it. */
+export const tempoRange = { min: 0.75, max: 1.25 };
+
 /** Start and end of a line, from the line itself or its first and last word. */
 export function lineSpan(line: Line): [start: number, end: number] | undefined {
   const start = line.startMs ?? line.tokens?.[0].startMs;
