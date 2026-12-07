@@ -25,7 +25,7 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 | `apps/android/`         | Kotlin + Jetpack Compose           | Android (phase 3) and Android TV / Fire TV (phase 4) on a shared module | 3–4   |
 | `packages/protocol/`    | OpenAPI + AsyncAPI + JSON Schema   | `.ksong`, REST and WebSocket contracts; source for generated types      | 1     |
 | `packages/tokens/`      | JSON → CSS / Swift / Kotlin        | Design tokens shared by every platform                                  | 1     |
-| `packages/ui/`          | Base UI + Tailwind CSS             | Owned shadcn-style design system                                        | 1     |
+| `packages/ui/`          | Base UI + Tailwind CSS             | Owned shadcn-style design system ([DESIGN.md](packages/ui/DESIGN.md))   | 1     |
 | `packages/audio-web/`   | TypeScript + WASM (`AudioWorklet`) | Stem mixer, pitch/tempo engine, media clock                             | 1     |
 | `workers/ai-separator/` | Python                             | Optional stem separation and pitch extraction worker                    | 3     |
 
