@@ -23,19 +23,19 @@ Put `data-theme="stage"` on the Stage display's root for the OLED true-black var
 
 ## Components
 
-| Export                                                    | Notes                                                                               |
-| :-------------------------------------------------------- | :---------------------------------------------------------------------------------- |
-| `Button`                                                  | `variant`: primary, secondary, ghost, danger; `size`: sm, md, lg (48px), icon       |
-| `Slider`                                                  | Key, tempo, stem gain; `label` is required and the value shows beside it            |
-| `Switch`                                                  | `label` is required                                                                 |
-| `Tabs`, `TabsList`, `Tab`, `TabsPanel`                    | Pill tab bar with a sliding indicator                                               |
-| `Dialog`, `DialogTrigger`, `DialogContent`, `DialogClose` | `DialogContent` requires a `title`                                                  |
-| `Sheet`, `SheetTrigger`, `SheetContent`, `SheetClose`     | Bottom sheet (Base UI Drawer), swipe down to close; requires a `title`              |
-| `Tooltip`, `TooltipProvider`                              | `<Tooltip content="Next song"><Button size="icon" aria-label="Next" /></Tooltip>`   |
-| `ToastProvider`, `useToast`                               | `useToast().add({ title: 'Added to queue' })`                                       |
-| `DiscArt`                                                 | Vinyl or CD now-playing disc; spins at 33⅓ rpm while `playing`                      |
-| `LyricLine`                                               | One lyric line with a `progress` (0–1) sweep, `theme` classic/modern, duet `singer` |
-| `cn`, `focusRing`                                         | Class helper (clsx + tailwind-merge) and the shared focus ring classes              |
+| Export                                                    | Notes                                                                                                            |
+| :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `Button`                                                  | `variant`: primary, secondary, ghost, danger; `size`: sm, md, lg (48px), icon                                    |
+| `Slider`                                                  | Key, tempo, stem gain; `label` is required and the value shows beside it                                         |
+| `Switch`                                                  | `label` is required                                                                                              |
+| `Tabs`, `TabsList`, `Tab`, `TabsPanel`                    | Pill tab bar with a sliding indicator                                                                            |
+| `Dialog`, `DialogTrigger`, `DialogContent`, `DialogClose` | `DialogContent` requires a `title`                                                                               |
+| `Sheet`, `SheetTrigger`, `SheetContent`, `SheetClose`     | Bottom sheet (Base UI Drawer), swipe down to close; requires a `title`                                           |
+| `Tooltip`, `TooltipProvider`                              | `<Tooltip content="Next song"><Button size="icon" aria-label="Next" /></Tooltip>`                                |
+| `ToastProvider`, `useToast`                               | `useToast().add({ title: 'Added to queue' })`; set `--toast-offset` on `:root` to lift toasts above a bottom bar |
+| `DiscArt`                                                 | Vinyl or CD now-playing disc; spins at 33⅓ rpm while `playing`                                                   |
+| `LyricLine`                                               | One lyric line with a `progress` (0–1) sweep, `theme` classic/modern, duet `singer`                              |
+| `cn`, `focusRing`                                         | Class helper (clsx + tailwind-merge) and the shared focus ring classes                                           |
 
 Triggers take a `render` prop to look like a button: `<SheetTrigger render={<Button variant="secondary" />}>Queue</SheetTrigger>`.
 
