@@ -29,14 +29,14 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 | `packages/audio-web/`   | TypeScript + WASM (`AudioWorklet`) | Stem mixer, pitch/tempo engine, media clock                             | 1     |
 | `workers/ai-separator/` | Python                             | Optional stem separation and pitch extraction worker                    | 3     |
 
-JS/TS workspaces (`apps/web`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work`.
+JS/TS workspaces (`apps/web`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work` and also are Bun workspaces, so Turborepo runs their lint, vet, tests and builds too. Go module paths use the placeholder `github.com/encore-karaoke/encore/<dir>` until the project has a GitHub organization.
 
 ## Prerequisites
 
 Versions are pinned in [mise.toml](mise.toml). With [mise](https://mise.jdx.dev) installed, run `mise install`; otherwise install them by hand:
 
 - Bun 1.4 and Node.js 24 (JS/TS tooling)
-- Go 1.27 (core, server, desktop)
+- Go 1.27 and [golangci-lint](https://golangci-lint.run) 2 (core, server, desktop)
 - Python 3.15 + uv 0.13 (AI worker only)
 - Xcode with Swift 6.4 (Apple apps only), Android Studio (Android apps only)
 
@@ -48,16 +48,16 @@ bun install
 
 Installs dependencies and the git hooks.
 
-| Command                           | What it does                                        |
-| :-------------------------------- | :-------------------------------------------------- |
-| `bun run dev`                     | Start every workspace's dev server (Turborepo)      |
-| `bun run build`                   | Build all workspaces, cached by Turborepo           |
-| `bun run generate`                | Regenerate committed code (`*.gen.*`)               |
-| `bun run typecheck`               | Type-check all workspaces                           |
-| `bun run test`                    | Run all workspace tests                             |
-| `bun run lint` / `lint:fix`       | Lint JS/TS with oxlint                              |
-| `bun run format` / `format:check` | Format JS/TS/JSON/CSS/Markdown/YAML/TOML with oxfmt |
-| `bun run check`                   | Format check, lint, typecheck and test, as CI would |
+| Command                           | What it does                                                                           |
+| :-------------------------------- | :------------------------------------------------------------------------------------- |
+| `bun run dev`                     | Start the web app and the Go server (Turborepo)                                        |
+| `bun run build`                   | Build all workspaces, cached by Turborepo                                              |
+| `bun run generate`                | Regenerate committed code (`*.gen.*`)                                                  |
+| `bun run typecheck`               | Type-check all workspaces (`go vet` for Go)                                            |
+| `bun run test`                    | Run all workspace tests                                                                |
+| `bun run lint` / `lint:fix`       | Lint JS/TS with oxlint; `lint` also runs golangci-lint (incl. gofumpt/goimports) on Go |
+| `bun run format` / `format:check` | Format JS/TS/JSON/CSS/Markdown/YAML/TOML with oxfmt                                    |
+| `bun run check`                   | Format check, lint, typecheck and test, as CI would                                    |
 
 ### Web app (`apps/web`)
 
@@ -65,13 +65,37 @@ Installs dependencies and the git hooks.
 bun run --cwd apps/web dev
 ```
 
-Serves the app at http://localhost:3000 with hot reload, and proxies `/api` and `/ws` to the Go core on http://localhost:8080. With no server running it shows a demo library. Routes: `/` Controller, `/stage` Stage display, `/remote` guest remote, `/design` component and token showcase.
+Serves the app at http://localhost:3000 with hot reload, and proxies `/api` and `/ws` to the Go server on http://localhost:8080 (`bun run dev` at the root starts both). With no server running it shows a demo library. Routes: `/` Controller, `/stage` Stage display, `/remote` guest remote, `/design` component and token showcase.
 
 ```bash
 bun run --cwd apps/web build
 ```
 
 Writes the static SPA to `apps/web/dist/client`: `index.html` is the shell every route falls back to, `sw.js` the offline service worker. The Go server and MyGo embed that folder; `dist/server` is only used to prerender the shell. `bun run --cwd apps/web preview` serves the build locally.
+
+### Go server (`apps/server`)
+
+```bash
+bun run build --filter=@encore/server
+./apps/server/bin/encore-server
+```
+
+Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ignored but for `.gitkeep`, since `go:embed` cannot reach outside the module) and compiles a static `CGO_ENABLED=0` binary that serves the app and `/api/v1` on `:8080`. Flags: `-addr` (env `ENCORE_ADDR`, default `:8080`) and `-data-dir` (env `ENCORE_DATA_DIR`, default `./data`), where the SQLite library index lives. `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
+
+```bash
+docker build -f apps/server/Dockerfile -t encore-server .
+docker run -p 8080:8080 -v encore-data:/data encore-server
+```
+
+The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports.
+
+### Desktop app (`apps/desktop`)
+
+```bash
+bun run --cwd apps/desktop dev
+```
+
+Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app.
 
 ## Conventions
 
