@@ -1,0 +1,15 @@
+{
+  "$description": "Stage display overrides (data-theme=\"stage\"): OLED true black and pure white text. Same paths as encore.tokens.json.",
+  "color": {
+    "$type": "color",
+    "surface": {
+      "base": { "$value": { "colorSpace": "oklch", "components": [0, 0, 0] } },
+      "raised": { "$value": { "colorSpace": "oklch", "components": [0.14, 0.012, 320] } },
+      "overlay": { "$value": { "colorSpace": "oklch", "components": [0.19, 0.015, 320] } },
+      "sunken": { "$value": { "colorSpace": "oklch", "components": [0, 0, 0] } }
+    },
+    "fg": {
+      "primary": { "$value": { "colorSpace": "oklch", "components": [1, 0, 0] } }
+    }
+  }
+}

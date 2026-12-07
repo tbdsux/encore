@@ -1,0 +1,16 @@
+{
+  "name": "@encore/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tokens.css": "./src/tokens.gen.css",
+    "./theme.css": "./src/theme.gen.css",
+    "./tokens.json": "./src/encore.tokens.json"
+  },
+  "scripts": {
+    "generate": "bun scripts/generate.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  }
+}

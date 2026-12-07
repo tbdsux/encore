@@ -22,7 +22,7 @@
   "ignorePatterns": [
     // The architecture plan is hand-authored; keep it byte-for-byte.
     "plan.md",
-    // Generated code (e.g. TanStack Router route tree, protocol codegen).
-    "**/*.gen.ts",
+    // Generated code (e.g. TanStack Router route tree, protocol and token codegen).
+    "**/*.gen.*",
   ],
 }

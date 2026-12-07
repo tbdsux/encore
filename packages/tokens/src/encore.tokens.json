@@ -1,0 +1,214 @@
+{
+  "$description": "Encore design tokens (W3C DTCG 2025.10). Dark-first; stage.tokens.json overrides these for the Stage display. See packages/ui/DESIGN.md.",
+  "color": {
+    "$type": "color",
+    "surface": {
+      "base": {
+        "$value": { "colorSpace": "oklch", "components": [0.165, 0.022, 320] },
+        "$description": "Velvet: app background"
+      },
+      "raised": {
+        "$value": { "colorSpace": "oklch", "components": [0.205, 0.026, 320] },
+        "$description": "Panels and cards"
+      },
+      "overlay": {
+        "$value": { "colorSpace": "oklch", "components": [0.245, 0.028, 320] },
+        "$description": "Dialogs, sheets, popovers, toasts"
+      },
+      "sunken": {
+        "$value": { "colorSpace": "oklch", "components": [0.13, 0.018, 320] },
+        "$description": "Slider tracks, inputs, wells"
+      }
+    },
+    "line": {
+      "subtle": {
+        "$value": { "colorSpace": "oklch", "components": [1, 0, 0], "alpha": 0.08 },
+        "$description": "Hairline borders between layers"
+      },
+      "strong": {
+        "$value": { "colorSpace": "oklch", "components": [1, 0, 0], "alpha": 0.16 },
+        "$description": "Borders on controls"
+      }
+    },
+    "fg": {
+      "primary": {
+        "$value": { "colorSpace": "oklch", "components": [0.97, 0.012, 85] },
+        "$description": "Spotlight: main text"
+      },
+      "secondary": { "$value": { "colorSpace": "oklch", "components": [0.8, 0.02, 320] } },
+      "muted": {
+        "$value": { "colorSpace": "oklch", "components": [0.64, 0.025, 320] },
+        "$description": "Hints and placeholders; 5.7:1 on surface.base"
+      },
+      "on-accent": {
+        "$value": { "colorSpace": "oklch", "components": [0.2, 0.04, 60] },
+        "$description": "Text on accent.solid"
+      }
+    },
+    "accent": {
+      "solid": {
+        "$value": { "colorSpace": "oklch", "components": [0.84, 0.135, 82] },
+        "$description": "Gold record: primary actions, slider fill, Classic sweep"
+      },
+      "hover": { "$value": { "colorSpace": "oklch", "components": [0.89, 0.12, 86] } },
+      "soft": {
+        "$value": { "colorSpace": "oklch", "components": [0.84, 0.135, 82], "alpha": 0.16 },
+        "$description": "Selected backgrounds"
+      }
+    },
+    "focus": { "$value": "{color.accent.solid}", "$description": "Keyboard focus ring" },
+    "glow": {
+      "$value": { "colorSpace": "oklch", "components": [0.42, 0.15, 325] },
+      "$description": "Plum ambient light when a song has no cover art"
+    },
+    "scrim": {
+      "$value": { "colorSpace": "oklch", "components": [0, 0, 0], "alpha": 0.6 },
+      "$description": "Backdrop behind dialogs and sheets"
+    },
+    "success": { "$value": { "colorSpace": "oklch", "components": [0.78, 0.15, 158] } },
+    "warning": { "$value": { "colorSpace": "oklch", "components": [0.8, 0.14, 68] } },
+    "danger": { "$value": { "colorSpace": "oklch", "components": [0.68, 0.19, 22] } },
+    "info": { "$value": { "colorSpace": "oklch", "components": [0.78, 0.11, 240] } },
+    "duet": {
+      "$description": "Singer slots from lyrics.schema.json. Blue/orange axis plus lightness, so they stay distinct with colour-vision deficiencies.",
+      "a": { "$value": { "colorSpace": "oklch", "components": [0.8, 0.115, 232] } },
+      "b": { "$value": { "colorSpace": "oklch", "components": [0.74, 0.16, 48] } },
+      "both": { "$value": { "colorSpace": "oklch", "components": [0.94, 0.07, 95] } },
+      "backing": { "$value": { "colorSpace": "oklch", "components": [0.74, 0.04, 300] } }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "$description": "4px grid in rem, so the Stage can scale everything through the root font size. Matches Tailwind's numeric spacing (space.4 = p-4).",
+    "1": { "$value": { "value": 0.25, "unit": "rem" } },
+    "2": { "$value": { "value": 0.5, "unit": "rem" } },
+    "3": { "$value": { "value": 0.75, "unit": "rem" } },
+    "4": { "$value": { "value": 1, "unit": "rem" } },
+    "5": { "$value": { "value": 1.25, "unit": "rem" } },
+    "6": { "$value": { "value": 1.5, "unit": "rem" } },
+    "8": { "$value": { "value": 2, "unit": "rem" } },
+    "10": { "$value": { "value": 2.5, "unit": "rem" } },
+    "12": { "$value": { "value": 3, "unit": "rem" } },
+    "16": { "$value": { "value": 4, "unit": "rem" } },
+    "20": { "$value": { "value": 5, "unit": "rem" } },
+    "24": { "$value": { "value": 6, "unit": "rem" } },
+    "touch": { "$value": "{space.12}", "$description": "Minimum touch target on the Guest Remote" }
+  },
+  "radius": {
+    "$type": "dimension",
+    "xs": { "$value": { "value": 0.375, "unit": "rem" } },
+    "sm": { "$value": { "value": 0.625, "unit": "rem" } },
+    "md": { "$value": { "value": 0.875, "unit": "rem" } },
+    "lg": { "$value": { "value": 1.25, "unit": "rem" } },
+    "xl": { "$value": { "value": 1.75, "unit": "rem" } },
+    "full": { "$value": { "value": 9999, "unit": "px" } }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "sans": {
+        "$value": ["Figtree Variable", "Figtree", "ui-sans-serif", "system-ui", "sans-serif"],
+        "$description": "Text and Modern lyrics"
+      },
+      "display": {
+        "$value": [
+          "Bricolage Grotesque Variable",
+          "Bricolage Grotesque",
+          "system-ui",
+          "sans-serif"
+        ],
+        "$description": "Headings, titles and Classic lyrics"
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "xs": { "$value": { "value": 0.75, "unit": "rem" } },
+      "sm": { "$value": { "value": 0.875, "unit": "rem" } },
+      "md": { "$value": { "value": 1, "unit": "rem" } },
+      "lg": { "$value": { "value": 1.125, "unit": "rem" } },
+      "xl": { "$value": { "value": 1.375, "unit": "rem" } },
+      "2xl": { "$value": { "value": 1.75, "unit": "rem" } },
+      "3xl": { "$value": { "value": 2.25, "unit": "rem" } },
+      "4xl": { "$value": { "value": 3, "unit": "rem" } },
+      "5xl": { "$value": { "value": 4, "unit": "rem" } }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": { "$value": 400 },
+      "medium": { "$value": 500 },
+      "semibold": { "$value": 600 },
+      "bold": { "$value": 700 },
+      "heavy": { "$value": 800 }
+    },
+    "leading": {
+      "$type": "number",
+      "tight": { "$value": 1.1 },
+      "snug": { "$value": 1.3 },
+      "normal": { "$value": 1.5 }
+    }
+  },
+  "duration": {
+    "$type": "duration",
+    "fast": { "$value": { "value": 120, "unit": "ms" }, "$description": "Hover and press" },
+    "base": {
+      "$value": { "value": 200, "unit": "ms" },
+      "$description": "Switches, tabs, tooltips"
+    },
+    "slow": {
+      "$value": { "value": 450, "unit": "ms" },
+      "$description": "Sheets, dialogs, lyric line changes"
+    },
+    "spin": {
+      "$value": { "value": 1800, "unit": "ms" },
+      "$description": "One disc revolution at 33⅓ rpm"
+    }
+  },
+  "ease": {
+    "$type": "cubicBezier",
+    "standard": { "$value": [0.2, 0, 0, 1] },
+    "emphasized": { "$value": [0.32, 0.72, 0, 1], "$description": "Sheets and dialogs" },
+    "exit": { "$value": [0.4, 0, 1, 1] }
+  },
+  "lyric": {
+    "$description": "Lyric theme presets (plan §6.2). Sizes are the Stage base; the Stage scales its root font size with the viewport.",
+    "classic": {
+      "$description": "High-contrast centred lyrics with a hard-edged gold fill and a dark halo",
+      "font-family": { "$type": "fontFamily", "$value": "{font.family.display}" },
+      "font-weight": { "$type": "fontWeight", "$value": "{font.weight.heavy}" },
+      "size": { "$type": "dimension", "$value": { "value": 3, "unit": "rem" } },
+      "sung": { "$type": "color", "$value": "{color.accent.solid}" },
+      "unsung": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [1, 0, 0] } },
+      "outline": {
+        "$type": "color",
+        "$value": { "colorSpace": "oklch", "components": [0.1, 0.02, 320], "alpha": 0.9 }
+      },
+      "outline-width": {
+        "$type": "dimension",
+        "$value": { "value": 0.125, "unit": "rem" },
+        "$description": "Blur radius of the dark halo (drawn twice) that keeps lyrics legible over video"
+      },
+      "feather": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } },
+      "inactive-opacity": { "$type": "number", "$value": 0.5 },
+      "inactive-blur": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } }
+    },
+    "modern": {
+      "$description": "Left-aligned lyrics-first look with a soft white fill and depth of field",
+      "font-family": { "$type": "fontFamily", "$value": "{font.family.sans}" },
+      "font-weight": { "$type": "fontWeight", "$value": "{font.weight.bold}" },
+      "size": { "$type": "dimension", "$value": { "value": 2.5, "unit": "rem" } },
+      "sung": { "$type": "color", "$value": { "colorSpace": "oklch", "components": [1, 0, 0] } },
+      "unsung": {
+        "$type": "color",
+        "$value": { "colorSpace": "oklch", "components": [1, 0, 0], "alpha": 0.35 }
+      },
+      "outline": {
+        "$type": "color",
+        "$value": { "colorSpace": "oklch", "components": [0, 0, 0], "alpha": 0 }
+      },
+      "outline-width": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } },
+      "feather": { "$type": "dimension", "$value": { "value": 0.75, "unit": "rem" } },
+      "inactive-opacity": { "$type": "number", "$value": 0.4 },
+      "inactive-blur": { "$type": "dimension", "$value": { "value": 0.125, "unit": "rem" } }
+    }
+  }
+}

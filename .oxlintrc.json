@@ -19,5 +19,5 @@
     "import/no-unassigned-import": "off",
     "no-underscore-dangle": "off"
   },
-  "ignorePatterns": ["**/*.gen.ts"]
+  "ignorePatterns": ["**/*.gen.*"]
 }
