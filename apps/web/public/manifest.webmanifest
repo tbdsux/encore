@@ -1,0 +1,11 @@
+{
+  "name": "Encore",
+  "short_name": "Encore",
+  "description": "Self-hosted karaoke: library, queue, stage and guest remote.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#130b14",
+  "theme_color": "#130b14",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

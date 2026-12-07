@@ -1,0 +1,11 @@
+@import '@encore/ui/styles.css';
+
+/* The Stage scales the root font size with the screen, so every rem token grows with it (DESIGN.md). */
+html:has([data-theme='stage']) {
+  font-size: clamp(16px, 1.3vw, 40px);
+}
+
+/* Toasts clear the Guest Remote's now-playing bar. */
+:root:has([data-mini-player]) {
+  --toast-offset: 4.5rem;
+}

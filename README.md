@@ -59,6 +59,20 @@ Installs dependencies and the git hooks.
 | `bun run format` / `format:check` | Format JS/TS/JSON/CSS/Markdown/YAML/TOML with oxfmt |
 | `bun run check`                   | Format check, lint, typecheck and test, as CI would |
 
+### Web app (`apps/web`)
+
+```bash
+bun run --cwd apps/web dev
+```
+
+Serves the app at http://localhost:3000 with hot reload, and proxies `/api` and `/ws` to the Go core on http://localhost:8080. With no server running it shows a demo library. Routes: `/` Controller, `/stage` Stage display, `/remote` guest remote, `/design` component and token showcase.
+
+```bash
+bun run --cwd apps/web build
+```
+
+Writes the static SPA to `apps/web/dist/client`: `index.html` is the shell every route falls back to, `sw.js` the offline service worker. The Go server and MyGo embed that folder; `dist/server` is only used to prerender the shell. `bun run --cwd apps/web preview` serves the build locally.
+
 ## Conventions
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org); a `commit-msg` hook runs commitlint.
