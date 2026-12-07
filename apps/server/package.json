@@ -1,0 +1,16 @@
+{
+  "name": "@encore/server",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "bun run embed-web && CGO_ENABLED=0 go build -trimpath -o bin/encore-server .",
+    "dev": "go run .",
+    "embed-web": "rm -rf web && cp -R ../web/dist/client web && touch web/.gitkeep",
+    "lint": "golangci-lint run ./...",
+    "test": "CGO_ENABLED=0 go test ./...",
+    "typecheck": "go vet ./..."
+  },
+  "dependencies": {
+    "@encore/core": "workspace:*"
+  }
+}
