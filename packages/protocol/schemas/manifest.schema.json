@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "`.ksong` bundle manifest (`manifest.json` at the bundle root): song identity, capabilities and sync hashes (plan §12.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "title",
+    "artist",
+    "durationMs",
+    "lyricOffsetMs",
+    "duetMode",
+    "singers",
+    "capabilities",
+    "assets"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "description": "Bundle spec version for safe forward migrations.",
+      "const": 1
+    },
+    "id": {
+      "description": "Stable track id (ULID or lowercase UUID) shared by every device.",
+      "type": "string",
+      "pattern": "^([0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "artist": { "type": "string", "minLength": 1 },
+    "featuredArtists": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "album": { "type": "string" },
+    "year": { "type": "integer", "minimum": 0 },
+    "decade": {
+      "description": "Decade bucket for filters, e.g. `1990s`.",
+      "type": "string",
+      "pattern": "^[0-9]{3}0s$"
+    },
+    "genres": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "languages": {
+      "description": "ISO 639 language codes (BCP 47 tags allowed), e.g. `en`, `ja`.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$" }
+    },
+    "romanizedAliases": {
+      "description": "Searchable romanized title/artist aliases.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "durationMs": {
+      "description": "Exact original media duration.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "bpm": { "type": "number", "exclusiveMinimum": 0 },
+    "originalKey": { "$ref": "#/$defs/musicalKey" },
+    "lufsGainDb": {
+      "description": "Precomputed loudness normalization offset targeting -14 LUFS.",
+      "type": "number"
+    },
+    "lyricOffsetMs": {
+      "description": "Persisted user timing nudge applied live to lyrics and pitch bars.",
+      "type": "integer",
+      "default": 0
+    },
+    "duetMode": { "enum": ["solo", "duet", "group"] },
+    "singers": {
+      "description": "Singer slot definitions referenced by lyric lines and pitch notes.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/singer" }
+    },
+    "capabilities": { "$ref": "#/$defs/capabilities" },
+    "assets": { "$ref": "#/$defs/assets" },
+    "source": { "$ref": "#/$defs/source" },
+    "quizHints": { "$ref": "#/$defs/quizHints" }
+  },
+  "$defs": {
+    "musicalKey": {
+      "description": "Musical key, e.g. `C`, `F#`, `C#m`, `Bbm`.",
+      "type": "string",
+      "pattern": "^[A-G][#b]?m?$"
+    },
+    "singer": {
+      "title": "Singer",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "colorSlot"],
+      "properties": {
+        "id": { "description": "Slot id used by lyric lines and pitch notes.", "enum": ["A", "B"] },
+        "label": { "description": "Default display label.", "type": "string", "minLength": 1 },
+        "colorSlot": {
+          "description": "Index into the theme's singer color palette (packages/tokens).",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "capabilities": {
+      "title": "Capabilities",
+      "description": "Flags for fast UI badges.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hasThreeStems",
+        "hasTwoStems",
+        "hasWordSync",
+        "hasPitchMap",
+        "hasVideo",
+        "videoHasBurnedLyrics"
+      ],
+      "properties": {
+        "hasThreeStems": { "type": "boolean" },
+        "hasTwoStems": { "type": "boolean" },
+        "hasWordSync": { "type": "boolean" },
+        "hasPitchMap": { "type": "boolean" },
+        "hasVideo": { "type": "boolean" },
+        "videoHasBurnedLyrics": { "type": "boolean" }
+      }
+    },
+    "assets": {
+      "title": "Assets",
+      "description": "Every file in the bundle, keyed by role, with hashes for delta offline sync.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "baseAudio": { "$ref": "#/$defs/asset" },
+        "instrumental": { "$ref": "#/$defs/asset" },
+        "backing": { "$ref": "#/$defs/asset" },
+        "lead": { "$ref": "#/$defs/asset" },
+        "lyrics": { "$ref": "#/$defs/asset" },
+        "pitch": { "$ref": "#/$defs/asset" },
+        "cover": { "$ref": "#/$defs/asset" },
+        "video": { "$ref": "#/$defs/asset" }
+      }
+    },
+    "asset": {
+      "title": "Asset",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "mimeType", "sizeBytes", "sha256"],
+      "properties": {
+        "path": {
+          "description": "Bundle-relative POSIX path: no leading `/`, no `.` or `..` segments, no backslashes. Readers must still resolve it safely inside the bundle.",
+          "type": "string",
+          "pattern": "^([^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)(/([^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+))*$"
+        },
+        "mimeType": {
+          "type": "string",
+          "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$"
+        },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "sha256": {
+          "description": "Lowercase hex SHA-256 of the file contents.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "source": {
+      "title": "Source",
+      "description": "Origin audit info.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["local_folder", "legacy_ultrastar", "legacy_cdg", "external_adapter"] },
+        "reference": {
+          "description": "Original source reference: file path, URL or adapter id.",
+          "type": "string"
+        },
+        "importedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "quizHints": {
+      "title": "QuizHints",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chorusStartMs": { "type": "integer", "minimum": 0 },
+        "chorusEndMs": { "type": "integer", "minimum": 0 },
+        "alternateTitles": {
+          "description": "Extra accepted title answers for Party Quiz rounds.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

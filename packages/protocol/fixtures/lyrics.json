@@ -1,0 +1,70 @@
+{
+  "formatVersion": 1,
+  "timingGranularity": "word",
+  "defaultLanguage": "en",
+  "availableReadingGuides": ["furigana", "romaji"],
+  "sections": [
+    { "type": "verse", "startMs": 1000, "endMs": 6500 },
+    { "type": "chorus", "startMs": 14000, "endMs": 20000 }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "startMs": 1000,
+      "endMs": 4000,
+      "singer": "A",
+      "lane": 0,
+      "text": "Light the paper lanterns",
+      "tokens": [
+        { "text": "Light ", "startMs": 1000, "endMs": 1400 },
+        { "text": "the ", "startMs": 1400, "endMs": 1600 },
+        { "text": "paper ", "startMs": 1600, "endMs": 2400 },
+        { "text": "lanterns", "startMs": 2400, "endMs": 4000 }
+      ]
+    },
+    {
+      "id": "l2",
+      "startMs": 3500,
+      "endMs": 6500,
+      "singer": "B",
+      "lane": 1,
+      "text": "Carry them home",
+      "tokens": [
+        { "text": "Carry ", "startMs": 3500, "endMs": 4200 },
+        { "text": "them ", "startMs": 4200, "endMs": 4600 },
+        { "text": "home", "startMs": 4600, "endMs": 6500 }
+      ]
+    },
+    {
+      "id": "l3",
+      "startMs": 14000,
+      "endMs": 17000,
+      "singer": "both",
+      "lane": 0,
+      "text": "Let them fly",
+      "tokens": [
+        { "text": "Let ", "startMs": 14000, "endMs": 14500 },
+        { "text": "them ", "startMs": 14500, "endMs": 15000 },
+        { "text": "fly", "startMs": 15000, "endMs": 17000 }
+      ]
+    },
+    {
+      "id": "l4",
+      "startMs": 17000,
+      "endMs": 20000,
+      "singer": "both",
+      "lane": 0,
+      "text": "空へ",
+      "tokens": [
+        {
+          "text": "空",
+          "startMs": 17000,
+          "endMs": 18500,
+          "ruby": { "furigana": "そら", "romaji": "sora" }
+        },
+        { "text": "へ", "startMs": 18500, "endMs": 20000, "ruby": { "romaji": "e" } }
+      ]
+    }
+  ],
+  "interludes": [{ "startMs": 6500, "endMs": 14000, "showCountdown": true }]
+}

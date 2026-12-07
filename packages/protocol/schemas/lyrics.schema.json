@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lyrics",
+  "description": "`.ksong` lyrics document: multi-tier timing, duet lanes and reading guides (plan §12.2). All times are original unstretched media milliseconds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["formatVersion", "timingGranularity", "lines"],
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "timingGranularity": {
+      "description": "Finest timing present: drives syllable sweep, word sweep, active-line highlight or plain scroll.",
+      "enum": ["syllable", "word", "line", "plain"]
+    },
+    "defaultLanguage": {
+      "description": "ISO 639 language code (BCP 47 tag allowed).",
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+    },
+    "availableReadingGuides": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/readingGuide" }
+    },
+    "sections": { "type": "array", "items": { "$ref": "#/$defs/section" } },
+    "lines": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+    "interludes": { "type": "array", "items": { "$ref": "#/$defs/interlude" } }
+  },
+  "allOf": [
+    {
+      "description": "Timed tiers: every line has a time window.",
+      "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word", "line"] } } },
+      "then": {
+        "properties": { "lines": { "items": { "required": ["startMs", "endMs"] } } }
+      }
+    },
+    {
+      "description": "Word and syllable tiers: every line has timed tokens.",
+      "if": { "properties": { "timingGranularity": { "enum": ["syllable", "word"] } } },
+      "then": {
+        "properties": { "lines": { "items": { "required": ["tokens"] } } }
+      }
+    },
+    {
+      "description": "Syllable tier: every token has syllables.",
+      "if": { "properties": { "timingGranularity": { "const": "syllable" } } },
+      "then": {
+        "properties": {
+          "lines": {
+            "items": { "properties": { "tokens": { "items": { "required": ["syllables"] } } } }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "readingGuide": {
+      "title": "ReadingGuide",
+      "enum": ["furigana", "romaji", "korean_rom", "pinyin"]
+    },
+    "timeMs": { "type": "integer", "minimum": 0 },
+    "section": {
+      "title": "Section",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "startMs", "endMs"],
+      "properties": {
+        "type": { "enum": ["intro", "verse", "chorus", "bridge", "outro"] },
+        "startMs": { "$ref": "#/$defs/timeMs" },
+        "endMs": { "$ref": "#/$defs/timeMs" }
+      }
+    },
+    "line": {
+      "title": "Line",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "singer", "lane", "text"],
+      "properties": {
+        "id": { "description": "Referenced by pitch notes.", "type": "string", "minLength": 1 },
+        "startMs": { "$ref": "#/$defs/timeMs" },
+        "endMs": { "$ref": "#/$defs/timeMs" },
+        "singer": { "enum": ["A", "B", "both", "backing"] },
+        "lane": {
+          "description": "Separates overlapping duet lines: 0 is the top lane (Singer A), 1 the bottom (Singer B).",
+          "enum": [0, 1]
+        },
+        "text": { "type": "string" },
+        "tokens": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/token" } }
+      }
+    },
+    "token": {
+      "title": "Token",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "startMs", "endMs"],
+      "properties": {
+        "text": {
+          "description": "Word as rendered, including trailing whitespace or punctuation.",
+          "type": "string"
+        },
+        "startMs": { "$ref": "#/$defs/timeMs" },
+        "endMs": { "$ref": "#/$defs/timeMs" },
+        "ruby": {
+          "title": "Ruby",
+          "description": "Reading-guide annotations shown above the token.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "furigana": { "type": "string" },
+            "romaji": { "type": "string" },
+            "korean_rom": { "type": "string" },
+            "pinyin": { "type": "string" }
+          }
+        },
+        "syllables": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/syllable" } }
+      }
+    },
+    "syllable": {
+      "title": "Syllable",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "startMs", "endMs"],
+      "properties": {
+        "text": { "type": "string" },
+        "startMs": { "$ref": "#/$defs/timeMs" },
+        "endMs": { "$ref": "#/$defs/timeMs" }
+      }
+    },
+    "interlude": {
+      "title": "Interlude",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startMs", "endMs", "showCountdown"],
+      "properties": {
+        "startMs": { "$ref": "#/$defs/timeMs" },
+        "endMs": { "$ref": "#/$defs/timeMs" },
+        "showCountdown": {
+          "description": "Show `3 · 2 · 1` entrance dots before the next line.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

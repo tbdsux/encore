@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "01JF8Z5Q4N2V7XK3M9T6R8W0YC",
+  "title": "Paper Lanterns",
+  "artist": "Encore Test Choir",
+  "featuredArtists": ["The Fixture Duo"],
+  "year": 2026,
+  "decade": "2020s",
+  "genres": ["Pop"],
+  "languages": ["en", "ja"],
+  "romanizedAliases": ["Sora e"],
+  "durationMs": 24000,
+  "bpm": 96,
+  "originalKey": "C",
+  "lufsGainDb": -2.5,
+  "lyricOffsetMs": 0,
+  "duetMode": "duet",
+  "singers": [
+    { "id": "A", "label": "Singer A", "colorSlot": 0 },
+    { "id": "B", "label": "Singer B", "colorSlot": 1 }
+  ],
+  "capabilities": {
+    "hasThreeStems": false,
+    "hasTwoStems": false,
+    "hasWordSync": true,
+    "hasPitchMap": true,
+    "hasVideo": false,
+    "videoHasBurnedLyrics": false
+  },
+  "assets": {
+    "baseAudio": {
+      "path": "audio.opus",
+      "mimeType": "audio/ogg",
+      "sizeBytes": 384000,
+      "sha256": "e3aa4ebd4769cf0763d98a43143cd99d682241f0dda7d5412f5d186b1e3be32a"
+    },
+    "lyrics": {
+      "path": "lyrics.json",
+      "mimeType": "application/json",
+      "sizeBytes": 2100,
+      "sha256": "545ab405489f6200e8bb150223e8e05ebdd6404d01625d39b54a9764dafed3db"
+    },
+    "pitch": {
+      "path": "pitch.json",
+      "mimeType": "application/json",
+      "sizeBytes": 900,
+      "sha256": "01e2cb03a4fc949f1e1c2ecfa0eba484d8a4fba3637768b8a78162fd56243334"
+    },
+    "cover": {
+      "path": "art/cover.jpg",
+      "mimeType": "image/jpeg",
+      "sizeBytes": 52000,
+      "sha256": "d784516f49201a1f71bc073b7a41f998b9d11a3af04024677ef07ecebf80a57c"
+    }
+  },
+  "source": {
+    "type": "local_folder",
+    "reference": "Music/Paper Lanterns.opus",
+    "importedAt": "2026-12-07T12:00:00Z"
+  },
+  "quizHints": {
+    "chorusStartMs": 14000,
+    "chorusEndMs": 20000,
+    "alternateTitles": ["Lanterns"]
+  }
+}

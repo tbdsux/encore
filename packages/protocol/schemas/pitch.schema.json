@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pitch",
+  "description": "`.ksong` reference pitch map for real-time scoring (plan §12.3). Times are original media milliseconds; clients add the live key shift to `midiNote`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sampleIntervalMs", "vocalRangeMidi", "notes"],
+  "properties": {
+    "sampleIntervalMs": {
+      "description": "Time step between `rawContour` frames, e.g. 20.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "originalKey": {
+      "description": "Musical key, e.g. `C#m`.",
+      "type": "string",
+      "pattern": "^[A-G][#b]?m?$"
+    },
+    "vocalRangeMidi": {
+      "title": "VocalRange",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minMidi", "maxMidi"],
+      "properties": {
+        "minMidi": { "$ref": "#/$defs/midi" },
+        "maxMidi": { "$ref": "#/$defs/midi" }
+      }
+    },
+    "notes": {
+      "description": "Quantized target melody bars.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/note" }
+    },
+    "rawContour": {
+      "description": "Optional fine F0 reference: one `[midiFloat, confidence]` frame per `sampleIntervalMs`, starting at 0 ms. Confidence 0 marks an unvoiced frame.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          { "type": "number", "minimum": 0, "maximum": 127 },
+          { "type": "number", "minimum": 0, "maximum": 1 }
+        ],
+        "items": false,
+        "minItems": 2
+      }
+    }
+  },
+  "$defs": {
+    "midi": { "type": "integer", "minimum": 0, "maximum": 127 },
+    "note": {
+      "title": "Note",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startMs", "endMs", "midiNote", "singer"],
+      "properties": {
+        "startMs": { "type": "integer", "minimum": 0 },
+        "endMs": { "type": "integer", "minimum": 0 },
+        "midiNote": { "$ref": "#/$defs/midi" },
+        "singer": { "enum": ["A", "B", "both"] },
+        "isGoldenNote": {
+          "description": "Bonus-scoring note.",
+          "type": "boolean",
+          "default": false
+        },
+        "lineId": {
+          "description": "Lyric line this note belongs to.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

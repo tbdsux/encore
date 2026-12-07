@@ -1,0 +1,495 @@
+asyncapi: 3.1.0
+info:
+  title: Encore Room Protocol
+  version: 1.0.0
+  description: |
+    Real-time party room WebSocket served by core/api (plan §13.2), described from the hub's side:
+    the hub receives client commands and sends broadcast events. `info.version` major tracks
+    `PROTOCOL_VERSION`.
+
+    Every frame is a JSON text message `{ "type": <message name>, "payload": <message payload> }`,
+    e.g. `{ "type": "queue.add", "payload": { "sourceType": "local", "songId": "..." } }`.
+    On connect or reconnect the hub first sends `room.snapshot`. Media times are original
+    unstretched milliseconds; enum values are lowercase except singer slots `A` / `B`.
+  license:
+    name: MIT
+defaultContentType: application/json
+
+servers:
+  hub:
+    host: '{host}'
+    protocol: ws
+    description: The Desktop app or standalone server hosting the room.
+    variables:
+      host:
+        default: localhost:8080
+
+channels:
+  room:
+    address: /ws/room/{roomId}
+    parameters:
+      roomId:
+        description: Room id from `POST /api/v1/rooms`.
+    bindings:
+      ws:
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: Guest/host token from `joinRoom`; lets a woken phone reconnect as the same guest.
+    messages:
+      guestJoin: { $ref: '#/components/messages/guestJoin' }
+      guestUpdateProfile: { $ref: '#/components/messages/guestUpdateProfile' }
+      queueAdd: { $ref: '#/components/messages/queueAdd' }
+      queueReorder: { $ref: '#/components/messages/queueReorder' }
+      queueRemove: { $ref: '#/components/messages/queueRemove' }
+      playbackCommand: { $ref: '#/components/messages/playbackCommand' }
+      partyReaction: { $ref: '#/components/messages/partyReaction' }
+      partySfx: { $ref: '#/components/messages/partySfx' }
+      micClockPing: { $ref: '#/components/messages/micClockPing' }
+      micPitchFrame: { $ref: '#/components/messages/micPitchFrame' }
+      quizAnswer: { $ref: '#/components/messages/quizAnswer' }
+      playbackState: { $ref: '#/components/messages/playbackState' }
+      roomSnapshot: { $ref: '#/components/messages/roomSnapshot' }
+      queueUpdated: { $ref: '#/components/messages/queueUpdated' }
+      micClockPong: { $ref: '#/components/messages/micClockPong' }
+      scoreLiveUpdate: { $ref: '#/components/messages/scoreLiveUpdate' }
+      partyReactionBroadcast: { $ref: '#/components/messages/partyReactionBroadcast' }
+      partySfxPlay: { $ref: '#/components/messages/partySfxPlay' }
+      downloadProgress: { $ref: '#/components/messages/downloadProgress' }
+      aiJobStatus: { $ref: '#/components/messages/aiJobStatus' }
+      quizRoundStart: { $ref: '#/components/messages/quizRoundStart' }
+      quizRoundReveal: { $ref: '#/components/messages/quizRoundReveal' }
+      quizLeaderboard: { $ref: '#/components/messages/quizLeaderboard' }
+
+operations:
+  receiveCommands:
+    action: receive
+    channel: { $ref: '#/channels/room' }
+    summary: Client → hub commands.
+    messages:
+      - $ref: '#/channels/room/messages/guestJoin'
+      - $ref: '#/channels/room/messages/guestUpdateProfile'
+      - $ref: '#/channels/room/messages/queueAdd'
+      - $ref: '#/channels/room/messages/queueReorder'
+      - $ref: '#/channels/room/messages/queueRemove'
+      - $ref: '#/channels/room/messages/playbackCommand'
+      - $ref: '#/channels/room/messages/partyReaction'
+      - $ref: '#/channels/room/messages/partySfx'
+      - $ref: '#/channels/room/messages/micClockPing'
+      - $ref: '#/channels/room/messages/micPitchFrame'
+      - $ref: '#/channels/room/messages/quizAnswer'
+      - $ref: '#/channels/room/messages/playbackState'
+  sendEvents:
+    action: send
+    channel: { $ref: '#/channels/room' }
+    summary: Hub → client broadcast events.
+    messages:
+      - $ref: '#/channels/room/messages/roomSnapshot'
+      - $ref: '#/channels/room/messages/queueUpdated'
+      - $ref: '#/channels/room/messages/playbackState'
+      - $ref: '#/channels/room/messages/micClockPong'
+      - $ref: '#/channels/room/messages/scoreLiveUpdate'
+      - $ref: '#/channels/room/messages/partyReactionBroadcast'
+      - $ref: '#/channels/room/messages/partySfxPlay'
+      - $ref: '#/channels/room/messages/downloadProgress'
+      - $ref: '#/channels/room/messages/aiJobStatus'
+      - $ref: '#/channels/room/messages/quizRoundStart'
+      - $ref: '#/channels/room/messages/quizRoundReveal'
+      - $ref: '#/channels/room/messages/quizLeaderboard'
+
+components:
+  messages:
+    # Client → hub commands
+    guestJoin:
+      name: guest.join
+      summary: Join the room. Open to anyone with the room code or LAN QR.
+      payload: { $ref: '#/components/schemas/GuestProfile' }
+    guestUpdateProfile:
+      name: guest.update_profile
+      summary: Change nickname, avatar or device role.
+      payload: { $ref: '#/components/schemas/GuestProfile' }
+    queueAdd:
+      name: queue.add
+      summary: Queue a song. `saveOffline` is honored only for the host or when guest downloads are allowed.
+      payload: { $ref: '#/components/schemas/QueueAdd' }
+    queueReorder:
+      name: queue.reorder
+      summary: Move a queue item. Guests may move their own unplayed items; the host any item.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [queueItemId, newIndex]
+        properties:
+          queueItemId: { type: string }
+          newIndex: { type: integer, minimum: 0 }
+    queueRemove:
+      name: queue.remove
+      summary: Remove a queue item. Guests may remove their own unplayed items; the host any item.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [queueItemId]
+        properties:
+          queueItemId: { type: string }
+    playbackCommand:
+      name: playback.command
+      summary: Transport and live-mix control. Host always; the active singer for key/tempo/stems/offset when Singer Self-Control is on.
+      payload: { $ref: '#/components/schemas/PlaybackCommand' }
+    partyReaction:
+      name: party.reaction
+      summary: Floating emoji reaction (per-guest cooldown).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [emoji]
+        properties:
+          emoji: { type: string, minLength: 1 }
+    partySfx:
+      name: party.sfx
+      summary: Soundboard effect (per-guest cooldown, e.g. 1 per 5 s).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [sfxId]
+        properties:
+          sfxId: { $ref: '#/components/schemas/SfxId' }
+    micClockPing:
+      name: mic.clock_ping
+      summary: NTP-style clock sync probe (3 samples, lowest RTT wins).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [clientSendMs]
+        properties:
+          clientSendMs: { type: number }
+    micPitchFrame:
+      name: mic.pitch_frame
+      summary: Phone-as-a-Mic pitch telemetry at 30–50 Hz from the active singer(s).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [mediaMs, freqHz, confidence, rms, singerSlot]
+        properties:
+          mediaMs: { type: number, description: 'Clock-offset-adjusted media time.' }
+          freqHz: { type: number, minimum: 0, description: '0 when unvoiced.' }
+          confidence: { type: number, minimum: 0, maximum: 1 }
+          rms: { type: number, minimum: 0 }
+          singerSlot: { $ref: '#/components/schemas/SingerSlot' }
+    quizAnswer:
+      name: quiz.answer
+      summary: Answer the active Party Quiz round.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [roundId, choiceId, responseMs]
+        properties:
+          roundId: { type: string }
+          choiceId: { type: string }
+          responseMs: { type: integer, minimum: 0 }
+
+    # Both directions
+    playbackState:
+      name: playback.state
+      summary: Authoritative playback clock. Sent by the Stage, rebroadcast by the hub to every client.
+      payload: { $ref: '#/components/schemas/PlaybackState' }
+
+    # Hub → client events
+    roomSnapshot:
+      name: room.snapshot
+      summary: Full state, sent on connect and reconnect.
+      payload: { $ref: '#/components/schemas/RoomSnapshot' }
+    queueUpdated:
+      name: queue.updated
+      summary: Authoritative queue order after Fair Singer Rotation, plus the next-up announcement.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [items, nextUp]
+        properties:
+          items: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
+          nextUp:
+            oneOf:
+              - $ref: '#/components/schemas/QueueItem'
+              - type: 'null'
+    micClockPong:
+      name: mic.clock_pong
+      summary: Clock sync reply.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [clientSendMs, serverRecvMs, serverSendMs]
+        properties:
+          clientSendMs: { type: number }
+          serverRecvMs: { type: number }
+          serverSendMs: { type: number }
+    scoreLiveUpdate:
+      name: score.live_update
+      summary: Live pitch trail, phrase rating, combo and score for one singer.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [singerSlot, mediaMs, pitchMidi, combo, score]
+        properties:
+          singerSlot: { $ref: '#/components/schemas/SingerSlot' }
+          mediaMs: { type: number }
+          pitchMidi:
+            type: [number, 'null']
+            description: Sung pitch cursor; null when unvoiced.
+          phraseRating:
+            enum: [perfect, great, miss]
+            description: Present when a phrase just ended.
+          combo: { type: integer, minimum: 0 }
+          score: { type: integer, minimum: 0 }
+    partyReactionBroadcast:
+      name: party.reaction_broadcast
+      summary: Show a floating reaction on the Stage.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [guestId, emoji]
+        properties:
+          guestId: { type: string }
+          emoji: { type: string, minLength: 1 }
+    partySfxPlay:
+      name: party.sfx_play
+      summary: Play a soundboard effect on the Stage.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [guestId, sfxId]
+        properties:
+          guestId: { type: string }
+          sfxId: { $ref: '#/components/schemas/SfxId' }
+    downloadProgress:
+      name: download.progress
+      summary: Live offline-download progress for the host and the requester.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [jobId, progress]
+        properties:
+          jobId: { type: string }
+          songId: { type: string }
+          progress: { type: number, minimum: 0, maximum: 1 }
+    aiJobStatus:
+      name: ai.job_status
+      summary: Smart Idle Queue job status change.
+      payload: { $ref: './openapi.yaml#/components/schemas/Job' }
+    quizRoundStart:
+      name: quiz.round_start
+      summary: Start a Party Quiz round on the Stage and phones.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [roundId, game, choices, endsAtServerMs]
+        properties:
+          roundId: { type: string }
+          game: { enum: [music_quiz, finish_the_lyric] }
+          modifier:
+            enum: [normal, instrumental_only, vocals_only]
+            description: Music Quiz clip modifier.
+          choices:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required: [id, label]
+              properties:
+                id: { type: string }
+                label: { type: string }
+          endsAtServerMs: { type: number }
+    quizRoundReveal:
+      name: quiz.round_reveal
+      summary: Reveal the correct answer.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [roundId, correctChoiceId]
+        properties:
+          roundId: { type: string }
+          correctChoiceId: { type: string }
+    quizLeaderboard:
+      name: quiz.leaderboard
+      summary: Current quiz standings.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [entries]
+        properties:
+          entries:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required: [guestId, score]
+              properties:
+                guestId: { type: string }
+                score: { type: integer, minimum: 0 }
+
+  schemas:
+    SingerSlot: { enum: [A, B] }
+    SfxId: { enum: [applause, airhorn, drumroll, cheer] }
+    KeyShift: { type: integer, minimum: -12, maximum: 12, description: 'Semitones.' }
+    VocalPreset: { enum: [full_backing, guide_vocals, acapella] }
+
+    GuestProfile:
+      type: object
+      additionalProperties: false
+      required: [nickname, avatar, deviceRole]
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 32 }
+        avatar: { $ref: './openapi.yaml#/components/schemas/Avatar' }
+        deviceRole: { enum: [guest, host, stage] }
+
+    Guest:
+      type: object
+      additionalProperties: false
+      required: [id, nickname, avatar, deviceRole]
+      properties:
+        id: { type: string }
+        nickname: { type: string }
+        avatar: { $ref: './openapi.yaml#/components/schemas/Avatar' }
+        deviceRole: { enum: [guest, host, stage] }
+
+    QueueAdd:
+      type: object
+      additionalProperties: false
+      required: [sourceType]
+      properties:
+        sourceType: { enum: [local, online_live] }
+        songId: { type: string }
+        onlineCandidate: { $ref: './openapi.yaml#/components/schemas/OnlineCandidate' }
+        singerName: { type: string, minLength: 1 }
+        duetPartnerId: { type: string, description: 'Guest id of the duet partner.' }
+        keyShift: { $ref: '#/components/schemas/KeyShift' }
+        vocalPreset: { $ref: '#/components/schemas/VocalPreset' }
+        saveOffline: { type: boolean }
+      # `local` needs songId; `online_live` needs onlineCandidate.
+      if: { properties: { sourceType: { const: local } } }
+      then: { required: [songId] }
+      else: { required: [onlineCandidate] }
+
+    QueueItem:
+      type: object
+      additionalProperties: false
+      required: [id, guestId, singerName, sourceType, title, keyShift, vocalPreset]
+      properties:
+        id: { type: string }
+        guestId: { type: string, description: 'Requesting guest.' }
+        singerName: { type: string }
+        sourceType: { enum: [local, online_live] }
+        songId: { type: string }
+        onlineCandidate: { $ref: './openapi.yaml#/components/schemas/OnlineCandidate' }
+        title: { type: string }
+        artist: { type: string }
+        duetPartnerId: { type: string }
+        keyShift: { $ref: '#/components/schemas/KeyShift' }
+        vocalPreset: { $ref: '#/components/schemas/VocalPreset' }
+
+    StemGains:
+      description: Linear gain per stem.
+      type: object
+      additionalProperties: false
+      required: [instrumental, backing, lead]
+      properties:
+        instrumental: { type: number, minimum: 0 }
+        backing: { type: number, minimum: 0 }
+        lead: { type: number, minimum: 0 }
+
+    Tempo: { type: number, minimum: 0.75, maximum: 1.25 }
+
+    RubyGuide:
+      description: Active reading guide, or null when hidden.
+      oneOf:
+        - $ref: './schemas/lyrics.schema.json#/$defs/readingGuide'
+        - type: 'null'
+
+    PlaybackState:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          status,
+          songId,
+          mediaPosMs,
+          serverTimestampMs,
+          tempo,
+          keyShift,
+          stemGains,
+          lyricOffsetMs,
+          theme,
+          rubyGuide,
+        ]
+      properties:
+        status: { enum: [idle, loading, playing, paused] }
+        songId: { type: [string, 'null'] }
+        mediaPosMs:
+          { type: number, minimum: 0, description: 'Source-media playhead at `serverTimestampMs`.' }
+        serverTimestampMs: { type: number }
+        tempo: { $ref: '#/components/schemas/Tempo' }
+        keyShift: { $ref: '#/components/schemas/KeyShift' }
+        stemGains: { $ref: '#/components/schemas/StemGains' }
+        lyricOffsetMs: { type: integer }
+        theme: { $ref: './openapi.yaml#/components/schemas/StageTheme' }
+        rubyGuide: { $ref: '#/components/schemas/RubyGuide' }
+
+    PlaybackCommand:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { enum: [play, pause, next, restart, toggle_video_lyrics] }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { enum: [seek, set_lyric_offset] }
+            value:
+              {
+                type: integer,
+                description: 'Media ms for `seek`; offset ms for `set_lyric_offset`.',
+              }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { const: set_key }
+            value: { $ref: '#/components/schemas/KeyShift' }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { const: set_tempo }
+            value: { $ref: '#/components/schemas/Tempo' }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { const: set_stems }
+            value: { $ref: '#/components/schemas/StemGains' }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { const: set_theme }
+            value: { $ref: './openapi.yaml#/components/schemas/StageTheme' }
+        - type: object
+          additionalProperties: false
+          required: [action, value]
+          properties:
+            action: { const: set_ruby_guide }
+            value: { $ref: '#/components/schemas/RubyGuide' }
+
+    RoomSnapshot:
+      type: object
+      additionalProperties: false
+      required: [roomId, settings, guests, queue, playback]
+      properties:
+        roomId: { type: string }
+        settings: { $ref: './openapi.yaml#/components/schemas/RoomSettings' }
+        guests: { type: array, items: { $ref: '#/components/schemas/Guest' } }
+        queue: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
+        playback: { $ref: '#/components/schemas/PlaybackState' }

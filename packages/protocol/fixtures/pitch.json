@@ -1,0 +1,31 @@
+{
+  "sampleIntervalMs": 20,
+  "originalKey": "C",
+  "vocalRangeMidi": { "minMidi": 60, "maxMidi": 69 },
+  "notes": [
+    { "startMs": 1000, "endMs": 1400, "midiNote": 64, "singer": "A", "lineId": "l1" },
+    { "startMs": 1400, "endMs": 1600, "midiNote": 64, "singer": "A", "lineId": "l1" },
+    { "startMs": 1600, "endMs": 2400, "midiNote": 65, "singer": "A", "lineId": "l1" },
+    { "startMs": 2400, "endMs": 4000, "midiNote": 67, "singer": "A", "lineId": "l1" },
+    { "startMs": 3500, "endMs": 4200, "midiNote": 60, "singer": "B", "lineId": "l2" },
+    { "startMs": 4200, "endMs": 4600, "midiNote": 62, "singer": "B", "lineId": "l2" },
+    { "startMs": 4600, "endMs": 6500, "midiNote": 64, "singer": "B", "lineId": "l2" },
+    { "startMs": 14000, "endMs": 14500, "midiNote": 67, "singer": "both", "lineId": "l3" },
+    { "startMs": 14500, "endMs": 15000, "midiNote": 67, "singer": "both", "lineId": "l3" },
+    {
+      "startMs": 15000,
+      "endMs": 17000,
+      "midiNote": 69,
+      "singer": "both",
+      "isGoldenNote": true,
+      "lineId": "l3"
+    },
+    { "startMs": 17000, "endMs": 18500, "midiNote": 67, "singer": "both", "lineId": "l4" },
+    { "startMs": 18500, "endMs": 20000, "midiNote": 60, "singer": "both", "lineId": "l4" }
+  ],
+  "rawContour": [
+    [0, 0],
+    [0, 0],
+    [0, 0]
+  ]
+}

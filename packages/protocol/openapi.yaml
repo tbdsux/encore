@@ -1,0 +1,690 @@
+openapi: 3.1.1
+info:
+  title: Encore REST API
+  version: 1.0.0
+  summary: Versioned REST contract served by core/api (plan §13.1).
+  description: |
+    Every client (web/PWA, desktop, iOS/tvOS, Android/TV) talks to the hub through this API and
+    the room WebSocket described in `asyncapi.yaml`. `info.version` major tracks `PROTOCOL_VERSION`.
+
+    Auth is optional on a LAN (plan §8.3): guests send the token from `joinRoom`, host-only
+    operations need a host token once the Host PIN is enabled, and an admin token is required only
+    when the server is exposed beyond the LAN.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /api/v1
+security:
+  - {}
+  - bearer: []
+tags:
+  - name: system
+  - name: songs
+  - name: media
+  - name: sync
+  - name: jobs
+  - name: rooms
+  - name: profiles
+
+paths:
+  /system/info:
+    get:
+      operationId: getSystemInfo
+      tags: [system]
+      summary: Server capabilities and protocol version.
+      responses:
+        '200':
+          description: Server info.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemInfo' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /auth/host-pin:
+    post:
+      operationId: createHostToken
+      tags: [system]
+      summary: Exchange the 4-digit Host PIN for a short-lived signed host token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HostPinRequest' }
+      responses:
+        '200':
+          description: Host token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthToken' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /auth/admin-token:
+    post:
+      operationId: createAdminToken
+      tags: [system]
+      summary: Exchange the admin password for an admin token (remote exposure only).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminTokenRequest' }
+      responses:
+        '200':
+          description: Admin token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthToken' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/search:
+    get:
+      operationId: searchSongs
+      tags: [songs]
+      summary: Unified local FTS5 search plus cached online flat search.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: scope
+          in: query
+          schema: { enum: [local, online], default: local }
+        - name: onlineMode
+          in: query
+          description: Online only. `karaoke` appends "karaoke" to the query; `original` badges LRCLIB matches.
+          schema: { enum: [karaoke, original], default: karaoke }
+        - name: genre
+          in: query
+          schema: { type: string }
+        - name: decade
+          in: query
+          schema: { $ref: './schemas/manifest.schema.json#/properties/decade' }
+        - name: duet
+          in: query
+          description: Only songs with `duetMode` other than `solo`.
+          schema: { type: boolean }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Matches. `online` is empty for `scope=local`, `songs` for `scope=online`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchResults' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    get:
+      operationId: getSong
+      tags: [songs]
+      responses:
+        '200':
+          description: Song manifest.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Manifest' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteSong
+      tags: [songs]
+      summary: Delete a song from the library (host only).
+      responses:
+        '204':
+          description: Deleted.
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/lyrics:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    get:
+      operationId: getSongLyrics
+      tags: [songs]
+      responses:
+        '200':
+          description: Lyrics document.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lyrics' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/offset:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    patch:
+      operationId: updateLyricOffset
+      tags: [songs]
+      summary: Save a live lyric timing nudge back to the manifest.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LyricOffsetUpdate' }
+      responses:
+        '200':
+          description: Updated manifest.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Manifest' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/stream/{asset}:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+      - name: asset
+        in: path
+        required: true
+        schema: { enum: [instrumental, backing, lead, base, video, cover] }
+      - $ref: '#/components/parameters/Range'
+    get:
+      operationId: streamSongAsset
+      tags: [media]
+      summary: Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`).
+      responses:
+        '200': { $ref: '#/components/responses/Media' }
+        '206': { $ref: '#/components/responses/PartialMedia' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/bundle.ksong:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+      - $ref: '#/components/parameters/Range'
+    get:
+      operationId: downloadBundle
+      tags: [sync]
+      summary: Whole `.ksong` bundle as an uncompressed (STORE) ZIP.
+      responses:
+        '200':
+          description: Bundle archive.
+          content:
+            application/zip: {}
+        '206':
+          description: Requested byte range of the bundle archive.
+          headers:
+            Content-Range: { $ref: '#/components/headers/ContentRange' }
+          content:
+            application/zip: {}
+        default: { $ref: '#/components/responses/Problem' }
+
+  /live/proxy/{streamToken}:
+    parameters:
+      - name: streamToken
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+      - $ref: '#/components/parameters/Range'
+    get:
+      operationId: proxyLiveStream
+      tags: [media]
+      summary: Stream resolved online media over the LAN to Stage clients.
+      responses:
+        '200': { $ref: '#/components/responses/Media' }
+        '206': { $ref: '#/components/responses/PartialMedia' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /sync/diff:
+    post:
+      operationId: diffSync
+      tags: [sync]
+      summary: Return only new/changed songs and the asset hashes the client is missing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncDiffRequest' }
+      responses:
+        '200':
+          description: Songs to fetch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncDiffResponse' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /downloads:
+    post:
+      operationId: createDownload
+      tags: [jobs]
+      summary: Save an online track offline. Guests need the host's Allow Guest Downloads toggle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DownloadRequest' }
+      responses:
+        '202':
+          description: Download job queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs:
+    get:
+      operationId: listJobs
+      tags: [jobs]
+      responses:
+        '200':
+          description: Download and AI jobs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs/ai/{songId}/upgrade-now:
+    parameters:
+      - name: songId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/SongId' }
+    post:
+      operationId: upgradeSongNow
+      tags: [jobs]
+      summary: Prioritize stem separation and pitch extraction for one song.
+      responses:
+        '202':
+          description: AI job queued or reprioritized.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs/ai/policy:
+    patch:
+      operationId: updateAiPolicy
+      tags: [jobs]
+      summary: Pause or resume the Smart Idle Queue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiPolicy' }
+      responses:
+        '200':
+          description: Current policy.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiPolicy' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /rooms:
+    post:
+      operationId: createRoom
+      tags: [rooms]
+      responses:
+        '201':
+          description: New party room.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /rooms/active:
+    get:
+      operationId: getActiveRoom
+      tags: [rooms]
+      responses:
+        '200':
+          description: The active party room.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /rooms/{roomId}/join:
+    parameters:
+      - $ref: '#/components/parameters/RoomId'
+    post:
+      operationId: joinRoom
+      tags: [rooms]
+      summary: Zero-login join. Returns an ephemeral guest token.
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JoinRequest' }
+      responses:
+        '200':
+          description: Guest token and room info.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JoinResponse' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /rooms/{roomId}/settings:
+    parameters:
+      - $ref: '#/components/parameters/RoomId'
+    patch:
+      operationId: updateRoomSettings
+      tags: [rooms]
+      summary: Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoomSettingsUpdate' }
+      responses:
+        '200':
+          description: Current settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoomSettings' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /profiles:
+    get:
+      operationId: listProfiles
+      tags: [profiles]
+      responses:
+        '200':
+          description: Household singer profiles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProfileList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createProfile
+      tags: [profiles]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileCreate' }
+      responses:
+        '201':
+          description: New profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        default: { $ref: '#/components/responses/Problem' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Guest, host or admin token.
+
+  parameters:
+    SongId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SongId' }
+    RoomId:
+      name: roomId
+      in: path
+      required: true
+      schema: { type: string, minLength: 1 }
+    Range:
+      name: Range
+      in: header
+      description: HTTP byte range, e.g. `bytes=0-`.
+      schema: { type: string }
+
+  headers:
+    ContentRange:
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: Error (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Media:
+      description: Whole asset; `Content-Type` comes from the manifest asset entry.
+      content:
+        '*/*': {}
+    PartialMedia:
+      description: Requested byte range of the asset.
+      headers:
+        Content-Range: { $ref: '#/components/headers/ContentRange' }
+      content:
+        '*/*': {}
+
+  schemas:
+    Manifest: { $ref: './schemas/manifest.schema.json' }
+    Lyrics: { $ref: './schemas/lyrics.schema.json' }
+    SongId: { $ref: './schemas/manifest.schema.json#/properties/id' }
+    Sha256: { $ref: './schemas/manifest.schema.json#/$defs/asset/properties/sha256' }
+
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+
+    SystemInfo:
+      type: object
+      additionalProperties: false
+      required: [protocolVersion, serverVersion, capabilities]
+      properties:
+        protocolVersion: { type: integer, minimum: 1 }
+        serverVersion: { type: string }
+        capabilities:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              ytDlpAvailable,
+              aiWorkerOnline,
+              lrclibMirrorReady,
+              hostPinEnabled,
+              guestDownloadsAllowed,
+            ]
+          properties:
+            ytDlpAvailable: { type: boolean }
+            aiWorkerOnline: { type: boolean }
+            lrclibMirrorReady: { type: boolean }
+            hostPinEnabled: { type: boolean }
+            guestDownloadsAllowed: { type: boolean }
+
+    HostPinRequest:
+      type: object
+      additionalProperties: false
+      required: [pin]
+      properties:
+        pin: { $ref: '#/components/schemas/HostPin' }
+    HostPin: { type: string, pattern: '^[0-9]{4}$' }
+
+    AdminTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, minLength: 1 }
+
+    AuthToken:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt]
+      properties:
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+
+    SearchResults:
+      type: object
+      additionalProperties: false
+      required: [songs, online]
+      properties:
+        songs: { type: array, items: { $ref: '#/components/schemas/Manifest' } }
+        online: { type: array, items: { $ref: '#/components/schemas/OnlineCandidate' } }
+
+    OnlineCandidate:
+      description: Unresolved online search result (flat search; streams resolve when picked).
+      type: object
+      additionalProperties: false
+      required: [id, url, title]
+      properties:
+        id: { type: string, description: 'Adapter-specific media id.' }
+        url: { type: string, format: uri }
+        title: { type: string }
+        channel: { type: string }
+        durationMs: { type: integer, minimum: 0 }
+        thumbnailUrl: { type: string, format: uri }
+        hasSyncedLyrics: { type: boolean, description: 'An LRCLIB synced-lyrics match exists.' }
+
+    LyricOffsetUpdate:
+      type: object
+      additionalProperties: false
+      required: [lyricOffsetMs]
+      properties:
+        lyricOffsetMs: { type: integer }
+
+    SyncDiffRequest:
+      description: "The client's local `{ songId: manifestHash }` map."
+      type: object
+      propertyNames: { $ref: '#/components/schemas/SongId' }
+      additionalProperties: { $ref: '#/components/schemas/Sha256' }
+
+    SyncDiffResponse:
+      type: object
+      additionalProperties: false
+      required: [songs]
+      properties:
+        songs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [songId, manifestHash, missingAssetHashes]
+            properties:
+              songId: { $ref: '#/components/schemas/SongId' }
+              manifestHash: { $ref: '#/components/schemas/Sha256' }
+              missingAssetHashes:
+                type: array
+                items: { $ref: '#/components/schemas/Sha256' }
+
+    DownloadRequest:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          {
+            type: string,
+            format: uri,
+            description: 'Online media URL, e.g. an OnlineCandidate url.',
+          }
+
+    Job:
+      type: object
+      additionalProperties: false
+      required: [id, type, status]
+      properties:
+        id: { type: string }
+        type: { enum: [offline_download, ai_upgrade] }
+        status: { enum: [queued, paused_party_active, running, done, failed] }
+        songId: { $ref: '#/components/schemas/SongId' }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        error: { type: string }
+
+    JobList:
+      type: object
+      additionalProperties: false
+      required: [jobs]
+      properties:
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+
+    AiPolicy:
+      type: object
+      additionalProperties: false
+      required: [paused]
+      properties:
+        paused: { type: boolean, description: 'Hold the Smart Idle Queue even when idle.' }
+
+    Avatar:
+      type: object
+      additionalProperties: false
+      required: [emoji, color]
+      properties:
+        emoji: { type: string, minLength: 1 }
+        color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+
+    StageTheme:
+      description: Stage renderer theme (plan §6.2).
+      enum: [classic, lyrics_first, arcade_pitch, music_video]
+
+    RoomSettings:
+      type: object
+      additionalProperties: false
+      required: [fairRotation, hostPinEnabled, allowGuestDownloads, stageTheme]
+      properties:
+        fairRotation: { type: boolean }
+        hostPinEnabled: { type: boolean }
+        allowGuestDownloads: { type: boolean }
+        stageTheme: { $ref: '#/components/schemas/StageTheme' }
+
+    RoomSettingsUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fairRotation: { type: boolean }
+        hostPinEnabled: { type: boolean }
+        hostPin: { $ref: '#/components/schemas/HostPin' }
+        allowGuestDownloads: { type: boolean }
+        stageTheme: { $ref: '#/components/schemas/StageTheme' }
+
+    Room:
+      type: object
+      additionalProperties: false
+      required: [id, code, joinUrl, settings]
+      properties:
+        id: { type: string }
+        code: { type: string, description: 'Short room code shown next to the QR.' }
+        joinUrl: { type: string, format: uri, description: 'URL encoded in the Stage QR.' }
+        settings: { $ref: '#/components/schemas/RoomSettings' }
+
+    JoinRequest:
+      type: object
+      additionalProperties: false
+      required: [nickname, avatar]
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 32 }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+
+    JoinResponse:
+      type: object
+      additionalProperties: false
+      required: [guestId, guestToken, room]
+      properties:
+        guestId: { type: string }
+        guestToken:
+          {
+            type: string,
+            description: 'Ephemeral token; also used to reconnect the room WebSocket.',
+          }
+        room: { $ref: '#/components/schemas/Room' }
+
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [id, name, avatar]
+      properties:
+        id: { type: string }
+        name: { type: string, minLength: 1 }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+
+    ProfileCreate:
+      type: object
+      additionalProperties: false
+      required: [name, avatar]
+      properties:
+        name: { type: string, minLength: 1 }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+
+    ProfileList:
+      type: object
+      additionalProperties: false
+      required: [profiles]
+      properties:
+        profiles: { type: array, items: { $ref: '#/components/schemas/Profile' } }
