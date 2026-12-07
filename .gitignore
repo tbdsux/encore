@@ -72,6 +72,11 @@ captures/
 *.gguf
 *.h5
 *.bin
+*.th
+*.pkl
+*.tflite
+*.mlmodel
+*.mlpackage/
 
 # Large audio/video samples (plan §11.3)
 *.mp3
