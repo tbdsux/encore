@@ -140,7 +140,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`). */
+        /** Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`; for a video song, its audio track). */
         get: operations["streamSongAsset"];
         put?: never;
         post?: never;
@@ -184,8 +184,28 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Stream resolved online media over the LAN to Stage clients. */
+        /**
+         * Stream resolved online media over the LAN to Stage clients.
+         * @description The token is an `OnlineCandidate` id. The server fetches its audio on first use, so the first request can take a few seconds.
+         */
         get: operations["proxyLiveStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lyrics/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lyrics from LRCLIB for a free-text title, e.g. an online track's video title. */
+        get: operations["searchLyrics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -779,8 +799,9 @@ export interface operations {
     };
     searchSongs: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                /** @description Words to match as prefixes of title, artist, album or lyrics; when nothing matches, titles and artists close to it despite typos. Omit it to list the local library; online search needs it. */
+                q?: string;
                 scope?: "local" | "online";
                 /** @description Online only. `karaoke` appends "karaoke" to the query; `original` badges LRCLIB matches. */
                 onlineMode?: "karaoke" | "original";
@@ -974,6 +995,32 @@ export interface operations {
         responses: {
             200: components["responses"]["Media"];
             206: components["responses"]["PartialMedia"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    searchLyrics: {
+        parameters: {
+            query: {
+                /** @description Title text; bracketed parts such as "(Official Video)" are ignored. */
+                q: string;
+                /** @description Track length, to pick the matching recording and reject far-off ones. */
+                durationMs?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Synced lyrics when LRCLIB has them, else plain ones. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["lyrics.schema"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

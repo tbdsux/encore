@@ -85,8 +85,8 @@ paths:
       parameters:
         - name: q
           in: query
-          required: true
-          schema: { type: string, minLength: 1 }
+          description: Words to match as prefixes of title, artist, album or lyrics; when nothing matches, titles and artists close to it despite typos. Omit it to list the local library; online search needs it.
+          schema: { type: string }
         - name: scope
           in: query
           schema: { enum: [local, online], default: local }
@@ -182,7 +182,7 @@ paths:
     get:
       operationId: streamSongAsset
       tags: [media]
-      summary: Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`).
+      summary: Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`; for a video song, its audio track).
       responses:
         '200': { $ref: '#/components/responses/Media' }
         '206': { $ref: '#/components/responses/PartialMedia' }
@@ -220,9 +220,33 @@ paths:
       operationId: proxyLiveStream
       tags: [media]
       summary: Stream resolved online media over the LAN to Stage clients.
+      description: The token is an `OnlineCandidate` id. The server fetches its audio on first use, so the first request can take a few seconds.
       responses:
         '200': { $ref: '#/components/responses/Media' }
         '206': { $ref: '#/components/responses/PartialMedia' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /lyrics/search:
+    get:
+      operationId: searchLyrics
+      tags: [songs]
+      summary: Lyrics from LRCLIB for a free-text title, e.g. an online track's video title.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Title text; bracketed parts such as "(Official Video)" are ignored.
+          schema: { type: string, minLength: 1 }
+        - name: durationMs
+          in: query
+          description: Track length, to pick the matching recording and reject far-off ones.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Synced lyrics when LRCLIB has them, else plain ones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lyrics' }
         default: { $ref: '#/components/responses/Problem' }
 
   /sync/diff:
