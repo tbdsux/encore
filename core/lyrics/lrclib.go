@@ -1,0 +1,108 @@
+package lyrics
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// LRCLIB looks up synced lyrics on lrclib.net (plan §3.3).
+type LRCLIB struct {
+	BaseURL   string // https://lrclib.net
+	UserAgent string // LRCLIB asks clients to name themselves
+	Client    *http.Client
+}
+
+// NewLRCLIB returns a client for the public lrclib.net API.
+func NewLRCLIB(version string) *LRCLIB {
+	return &LRCLIB{
+		BaseURL:   "https://lrclib.net",
+		UserAgent: "Encore/" + version + " (self-hosted karaoke)",
+		Client:    &http.Client{Timeout: 10 * time.Second},
+	}
+}
+
+// maxDurationGapMs is how far a match's length may be from the song's before it counts as a
+// different recording.
+const maxDurationGapMs = 15000
+
+// Find returns a song's lyrics: synced LRC, else plain text, or "" when LRCLIB has none. With an
+// artist it searches title and artist fields; without one (an online video title) it runs a
+// free-text search. durationMs, when known, picks the closest recording and rejects far-off ones.
+// Callers cache answers (core/index): LRCLIB asks clients not to repeat lookups.
+func (c *LRCLIB) Find(ctx context.Context, title, artist string, durationMs int64) (string, error) {
+	q := url.Values{}
+	if artist != "" {
+		q.Set("track_name", title)
+		q.Set("artist_name", artist)
+	} else {
+		q.Set("q", title)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/search?"+q.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", c.UserAgent)
+	res, err := c.Client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("lrclib: %s", res.Status)
+	}
+	var results []result
+	if err := json.NewDecoder(res.Body).Decode(&results); err != nil {
+		return "", fmt.Errorf("lrclib: %w", err)
+	}
+	return pick(results, durationMs), nil
+}
+
+type result struct {
+	Duration     float64 `json:"duration"` // seconds
+	SyncedLyrics string  `json:"syncedLyrics"`
+	PlainLyrics  string  `json:"plainLyrics"`
+}
+
+// pick returns the lyrics closest in length to durationMs, synced ones before plain ones (in
+// results order when the length is unknown), or "" when none is close enough.
+func pick(results []result, durationMs int64) string {
+	best, bestGap, bestSynced := "", int64(0), false
+	for _, r := range results {
+		text, synced := r.SyncedLyrics, true
+		if strings.TrimSpace(text) == "" {
+			text, synced = r.PlainLyrics, false
+		}
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		var gap int64
+		if durationMs > 0 {
+			gap = int64(r.Duration*1000) - durationMs
+			gap = max(gap, -gap)
+		}
+		if gap > maxDurationGapMs {
+			continue
+		}
+		if best == "" || synced && !bestSynced || synced == bestSynced && gap < bestGap {
+			best, bestGap, bestSynced = text, gap, synced
+		}
+	}
+	return best
+}
+
+var (
+	bracketed = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]|【[^】]*】`)
+	afterBar  = regexp.MustCompile(`\s*[|｜].*$`)
+)
+
+// CleanTitle strips what online video titles add around a song name ("(Official Video)",
+// "[Lyrics]", "| Remastered") so the rest finds the song on LRCLIB.
+func CleanTitle(title string) string {
+	return strings.Join(strings.Fields(afterBar.ReplaceAllString(bracketed.ReplaceAllString(title, " "), "")), " ")
+}
