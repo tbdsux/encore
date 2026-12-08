@@ -1,7 +1,9 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
+
+import type { Lyrics } from '@encore/protocol';
 
 import { lyrics } from './mock';
-import { lineProgress, tempoRange, visibleLines } from './playback';
+import { lineProgress, syncVideo, tempoRange, timedLines, visibleLines } from './playback';
 
 const [first] = lyrics.lines;
 
@@ -56,4 +58,50 @@ test('tempoRange matches the protocol Tempo schema', async () => {
   };
   const { minimum, maximum } = spec.components.schemas.Tempo;
   expect(tempoRange).toEqual({ min: minimum, max: maximum });
+});
+
+describe('timedLines', () => {
+  test('spreads unsynced lines over the song by their length', () => {
+    const plain: Lyrics = {
+      formatVersion: 1,
+      timingGranularity: 'plain',
+      lines: [
+        { id: 'l1', singer: 'A', lane: 0, text: 'abc' },
+        { id: 'l2', singer: 'A', lane: 0, text: 'a' },
+      ],
+    };
+    expect(timedLines(plain, 4000).map((l) => [l.startMs, l.endMs])).toEqual([
+      [0, 3000],
+      [3000, 4000],
+    ]);
+  });
+
+  test('leaves synced lines alone', () => {
+    expect(timedLines(lyrics, 60_000)).toBe(lyrics.lines);
+  });
+});
+
+const fakeVideo = () => ({
+  currentTime: 10,
+  paused: true,
+  playbackRate: 1,
+  play: mock(() => Promise.resolve()),
+  pause: mock(() => {}),
+});
+
+describe('syncVideo', () => {
+  test('plays at the tempo and leaves a small drift alone', () => {
+    const v = fakeVideo();
+    syncVideo(v, 10_100, true, 0.9);
+    expect(v.play).toHaveBeenCalled();
+    expect(v.playbackRate).toBe(0.9);
+    expect(v.currentTime).toBe(10);
+  });
+
+  test('jumps back to the song and pauses with it', () => {
+    const v = { ...fakeVideo(), paused: false };
+    syncVideo(v, 42_000, false, 1);
+    expect(v.pause).toHaveBeenCalled();
+    expect(v.currentTime).toBe(42);
+  });
 });

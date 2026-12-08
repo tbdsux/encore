@@ -11,6 +11,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@encore/audio-web": "workspace:*",
     "@encore/protocol": "workspace:*",
     "@encore/tokens": "workspace:*",
     "@encore/ui": "workspace:*",

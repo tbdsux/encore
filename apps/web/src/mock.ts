@@ -8,6 +8,7 @@ import lyricsFixture from '@encore/protocol/fixtures/lyrics.json';
 import manifestFixture from '@encore/protocol/fixtures/manifest.json';
 
 type Avatar = components['schemas']['Avatar'];
+type OnlineCandidate = components['schemas']['OnlineCandidate'];
 
 /** Mirrors `QueueItem` in asyncapi.yaml; use the generated type once room payloads are generated. */
 export type QueueItem = {
@@ -16,6 +17,7 @@ export type QueueItem = {
   singerName: string;
   sourceType: 'local' | 'online_live';
   songId?: string;
+  onlineCandidate?: OnlineCandidate;
   title: string;
   artist?: string;
   keyShift: number;
@@ -60,11 +62,17 @@ export const library: Manifest[] = [fixture, ...extra.map(mockSong)];
 const HUES = [32, 215, 330, 150, 85, 265, 10, 190];
 
 /** Cover art URL. shortcut: generated gradients; real covers stream from `/songs/{id}/stream/cover`. */
-export function coverUrl(song: Manifest): string {
-  const hue = HUES[library.indexOf(song) % HUES.length] ?? 0;
+export function coverUrl(song: Pick<Manifest, 'id'>): string {
+  let hash = 0;
+  for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const hue = HUES[hash % HUES.length] ?? 0;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="oklch(0.74 0.16 ${hue})"/><stop offset="1" stop-color="oklch(0.34 0.13 ${hue + 40})"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="70" cy="32" r="20" fill="oklch(0.96 0.06 ${hue + 20} / 0.5)"/><path d="M0 78 Q30 62 55 76 T100 70 V100 H0Z" fill="oklch(0.2 0.05 ${hue} / 0.45)"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
+
+/** A queued song's cover: the online thumbnail, or the generated one. */
+export const itemCover = (item: QueueItem): string =>
+  item.onlineCandidate?.thumbnailUrl ?? coverUrl({ id: item.songId ?? item.id });
 
 export const guestById = (id: string) => [host, ...guests].find((guest) => guest.id === id);
 
@@ -98,6 +106,19 @@ export const toQueueItem = (song: Manifest, guest: Guest): QueueItem => ({
   songId: song.id,
   title: song.title,
   artist: song.artist,
+  keyShift: 0,
+  vocalPreset: 'full_backing',
+});
+
+/** An online track requested by `guest`; its audio is fetched when it starts playing. */
+export const toOnlineQueueItem = (candidate: OnlineCandidate, guest: Guest): QueueItem => ({
+  id: `online-${++lastId}`,
+  guestId: guest.id,
+  singerName: guest.nickname,
+  sourceType: 'online_live',
+  onlineCandidate: candidate,
+  title: candidate.title,
+  artist: candidate.channel,
   keyShift: 0,
   vocalPreset: 'full_backing',
 });

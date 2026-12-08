@@ -36,6 +36,7 @@
       "name": "@encore/web",
       "version": "0.0.0",
       "dependencies": {
+        "@encore/audio-web": "workspace:*",
         "@encore/protocol": "workspace:*",
         "@encore/tokens": "workspace:*",
         "@encore/ui": "workspace:*",
