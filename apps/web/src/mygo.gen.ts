@@ -12,3 +12,17 @@ export const Stage = {
   /** Open shows the Stage window, creating it if it is not open yet. */
   open: bind<[], void>("Stage.Open", () => []),
 } as const;
+
+/**
+ * Library is the music folder the user picked, scanned into the index. It backs
+ * PlatformAdapter.chooseMusicFolder in apps/web.
+ */
+export const Library = {
+  /**
+   * ChooseFolder asks for the music folder, keeps it and scans it, answering once the scan is done
+   * so the library can refresh; "" when the user cancels.
+   */
+  chooseFolder: bind<[], string>("Library.ChooseFolder", () => []),
+  /** Folder returns the music folder, or "" before one is chosen. */
+  folder: bind<[], string>("Library.Folder", () => []),
+} as const;
