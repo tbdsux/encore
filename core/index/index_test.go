@@ -15,15 +15,15 @@ func TestFTS5Trigram(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	if _, err := db.ExecContext(ctx, `CREATE VIRTUAL TABLE songs_fts USING fts5(title, artist, tokenize = 'trigram')`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE VIRTUAL TABLE trigram_fts USING fts5(title, artist, tokenize = 'trigram')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO songs_fts (title, artist) VALUES
+	if _, err := db.ExecContext(ctx, `INSERT INTO trigram_fts (title, artist) VALUES
 		('Bohemian Rhapsody', 'Queen'), ('Dancing Queen', 'ABBA'), ('Africa', 'Toto')`); err != nil {
 		t.Fatal(err)
 	}
 
-	rows, err := db.QueryContext(ctx, `SELECT title FROM songs_fts WHERE songs_fts MATCH ? ORDER BY title`, "queen")
+	rows, err := db.QueryContext(ctx, `SELECT title FROM trigram_fts WHERE trigram_fts MATCH ? ORDER BY title`, "queen")
 	if err != nil {
 		t.Fatal(err)
 	}
