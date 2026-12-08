@@ -40,6 +40,7 @@ Versions are pinned in [mise.toml](mise.toml). With [mise](https://mise.jdx.dev)
 - Bun 1.4 and Node.js 24 (JS/TS tooling)
 - Go 1.27 and [golangci-lint](https://golangci-lint.run) 2 (core, server, desktop)
 - uv 0.13 and Python 3.14 (AI worker only; `uv sync` installs that Python if missing)
+- Optional, for the Go server: [ffmpeg](https://ffmpeg.org) (its `ffprobe` reads your music folder) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (online search and playback), both on `PATH`
 - Xcode 27 with Swift 6.4 (Apple apps only), Android Studio (Android apps only, from Phase 3)
 
 ## Common commands
@@ -67,7 +68,13 @@ Installs dependencies and the git hooks.
 bun run --cwd apps/web dev
 ```
 
-Serves the app at http://localhost:3000 with hot reload, and proxies `/api` and `/ws` to the Go server on http://localhost:8080 (`bun run dev` at the root starts both). With no server running it shows a demo library. Routes: `/` Controller, `/stage` Stage display, `/remote` guest remote, `/design` component and token showcase.
+Serves the app at http://localhost:3000 with hot reload, and proxies `/api` and `/ws` to the Go server on http://localhost:8080 (`bun run dev` at the root starts both). With no server running it shows a demo library without audio. With one, the Controller plays real songs: pick one from the library (or from the Online tab when the server has yt-dlp) and it starts; songs added after that wait in the queue. Key and tempo change independently through Signalsmith Stretch (`packages/audio-web`).
+
+```bash
+ENCORE_LIBRARY_DIR=~/Music bun run dev
+```
+
+Starts both with your music folder (see the server's flags below). Routes: `/` Controller, `/stage` Stage display, `/remote` guest remote, `/design` component and token showcase.
 
 ```bash
 bun run --cwd apps/web build
@@ -82,14 +89,18 @@ bun run build --filter=@encore/server
 ./apps/server/bin/encore-server
 ```
 
-Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ignored but for `.gitkeep`, since `go:embed` cannot reach outside the module) and compiles a static `CGO_ENABLED=0` binary that serves the app and `/api/v1` on `:8080`. Flags: `-addr` (env `ENCORE_ADDR`, default `:8080`) and `-data-dir` (env `ENCORE_DATA_DIR`, default `./data`), where the SQLite library index lives. `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
+Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ignored but for `.gitkeep`, since `go:embed` cannot reach outside the module) and compiles a static `CGO_ENABLED=0` binary that serves the app and `/api/v1` on `:8080`. Flags: `-addr` (env `ENCORE_ADDR`, default `:8080`), `-data-dir` (env `ENCORE_DATA_DIR`, default `./data`), where the SQLite library index and fetched online audio live, and `-library-dir` (env `ENCORE_LIBRARY_DIR`), a music folder scanned at startup.
+
+- **Local songs:** mp3, m4a, aac, flac, ogg, opus and wav files, read with `ffprobe` (title and artist tags, else `Artist - Title.mp3` names), and mp4, m4v, mov and webm videos, whose audio `ffmpeg` copies out on first play while the video plays muted beside it. `ffmpeg` also measures each song's loudness so all play at -14 LUFS. Rescans skip unchanged files; there is no folder watcher yet, so restart to pick up new songs.
+- **Lyrics:** a lyrics file next to the song with its name (`Artist - Title.lrc`): LRC, with word timing when it has `<mm:ss.xx>` stamps, `.ass`/`.ssa` karaoke, or `.txt` (an UltraStar song, duets included, or plain text). Else lyrics in the file's tags, else a lookup on [lrclib.net](https://lrclib.net), which sends the song's title and artist there; its answers are kept in the index. The Controller's lyric timing buttons save a nudge per song.
+- **Online:** with `yt-dlp` on `PATH`, the Online tab searches YouTube; a picked track's audio is fetched once into `<data-dir>/online/` (a few seconds) and played with LRCLIB lyrics. Searches are reused for 10 minutes. `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
 
 ```bash
 docker build -f apps/server/Dockerfile -t encore-server .
 docker run -p 8080:8080 -v encore-data:/data encore-server
 ```
 
-The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports.
+The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports. It has no ffmpeg or yt-dlp yet, so it cannot scan a music folder or search online.
 
 ### Desktop app (`apps/desktop`)
 
@@ -97,7 +108,7 @@ The image builds everything from source (Bun for the web app, Go for the binary)
 bun run --cwd apps/desktop dev
 ```
 
-Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app.
+Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app. The built app keeps its library index in its user data folder; the folder button in the Library panel picks the music folder, which it rescans at every start. It finds `ffmpeg` and `yt-dlp` on `PATH` or in Homebrew's folders.
 
 ### Apple apps (`apps/apple`)
 
