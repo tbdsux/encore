@@ -472,6 +472,13 @@ export interface components {
             songId?: components["schemas"]["id"];
             progress?: number;
             error?: string;
+            /** @description Files a done `ai_upgrade` job wrote into the bundle, for the core to merge into its manifest. */
+            assets?: components["schemas"]["assets"];
+            /** @description Manifest capability flags a done `ai_upgrade` job sets. */
+            capabilities?: {
+                hasThreeStems?: boolean;
+                hasTwoStems?: boolean;
+            };
         };
         JobList: {
             jobs: components["schemas"]["Job"][];

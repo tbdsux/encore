@@ -610,6 +610,16 @@ components:
         songId: { $ref: '#/components/schemas/SongId' }
         progress: { type: number, minimum: 0, maximum: 1 }
         error: { type: string }
+        assets:
+          description: Files a done `ai_upgrade` job wrote into the bundle, for the core to merge into its manifest.
+          $ref: './schemas/manifest.schema.json#/$defs/assets'
+        capabilities:
+          description: Manifest capability flags a done `ai_upgrade` job sets.
+          type: object
+          additionalProperties: false
+          properties:
+            hasThreeStems: { type: boolean }
+            hasTwoStems: { type: boolean }
 
     JobList:
       type: object
