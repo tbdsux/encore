@@ -46,7 +46,10 @@ jobs:
           working-directory: workers/ai-separator
           enable-cache: true
           cache-dependency-glob: uv.lock
+      # No ML stack (`--extra separator`): tests mock the models. They do run ffmpeg.
       - run: uv sync --locked
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Lint
         run: uv run ruff check
       - name: Format
