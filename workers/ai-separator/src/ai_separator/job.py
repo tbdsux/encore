@@ -1,5 +1,6 @@
 """The `ai_upgrade` job contract between `core/ai` and this worker (plan §4.2, §12.4)."""
 
+import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -49,7 +50,20 @@ class JobRequest:
             raise InvalidJobRequestError("bundlePath must be an absolute path")
         return cls(job_id, song_id, Path(bundle))
 
-    def as_job(self, status: JobState, error: str | None = None) -> dict[str, object]:
+    def base_audio(self) -> Path:
+        """The bundle's original audio: `assets.baseAudio` in its `manifest.json`."""
+        manifest = json.loads((self.bundle_path / "manifest.json").read_text())
+        try:
+            path = (self.bundle_path / manifest["assets"]["baseAudio"]["path"]).resolve()
+        except (KeyError, TypeError) as err:
+            raise ValueError("manifest.json has no assets.baseAudio.path") from err
+        if not path.is_relative_to(self.bundle_path.resolve()):
+            raise ValueError(f"baseAudio is outside the bundle: {path}")
+        return path
+
+    def as_job(
+        self, status: JobState, error: str | None = None, **result: object
+    ) -> dict[str, object]:
         """This job as a protocol `Job` object (packages/protocol/openapi.yaml)."""
         job: dict[str, object] = {
             "id": self.id,
@@ -59,4 +73,4 @@ class JobRequest:
         }
         if error:
             job["error"] = error
-        return job
+        return job | result

@@ -1,26 +1,24 @@
 """`ai-separator REQUEST`: run one `ai_upgrade` job and print its final state as a `Job` object.
 
-Exit codes: 0 done, 1 job failed, 2 invalid request.
+Exit codes: 0 done, 1 job failed, 2 invalid request. Logs go to stderr, the `Job` to stdout.
 """
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
 
 from ai_separator.job import JobRequest, JobState
+from ai_separator.separate import separate
 
-WEIGHT_SUFFIXES = {".ckpt", ".onnx", ".pt", ".pth", ".safetensors"}
+log = logging.getLogger("ai_separator")
 
 
 def models_dir() -> Path:
     """Where models are downloaded at runtime; never baked into the image or committed."""
     return Path(os.environ.get("ENCORE_MODELS_DIR") or Path.home() / ".cache/encore/models")
-
-
-def installed_models(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.rglob("*") if p.suffix in WEIGHT_SUFFIXES)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,11 +33,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ai-separator: invalid job request: {err}", file=sys.stderr)
         return 2
 
-    directory = models_dir()
-    if not installed_models(directory):
-        error = f"no models installed in {directory}"
-    else:
-        # shortcut: no separation or pitch code yet; it lands with the ML stack in Phase 3.
-        error = "model inference is not implemented yet"
-    print(json.dumps(request.as_job(JobState.FAILED, error)))
-    return 1
+    logging.basicConfig(level=logging.INFO, format="ai-separator: %(message)s")
+    try:
+        assets, capabilities = separate(request.base_audio(), request.bundle_path, models_dir())
+    except Exception as err:  # whatever broke, core/ai gets a failed Job saying why
+        log.exception("job %s failed", request.id)
+        print(json.dumps(request.as_job(JobState.FAILED, str(err) or type(err).__name__)))
+        return 1
+    print(json.dumps(request.as_job(JobState.DONE, assets=assets, capabilities=capabilities)))
+    return 0

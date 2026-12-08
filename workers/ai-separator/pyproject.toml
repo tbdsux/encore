@@ -6,10 +6,14 @@ readme = "README.md"
 license = "MIT"
 # torch 2.15 ships 3.15 wheels, but onnxruntime 1.32 and samplerate (separator stack) stop at 3.14.
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = ["numpy>=2"]
 
 [project.scripts]
 ai-separator = "ai_separator.cli:main"
+
+[project.optional-dependencies]
+# The ML stack, left out of CI. audio-separator imports audioread, which librosa 1.0 stopped pulling in.
+separator = ["audio-separator[cpu]>=0.49.1", "audioread>=3"]
 
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]
@@ -27,3 +31,7 @@ strict = true
 
 [dependency-groups]
 dev = ["pytest>=9.2.0", "ruff>=0.17.6"]
+
+[tool.uv]
+# audio-separator pins beartype<0.19, which rejects the Python 3.14 annotations on its RoFormer models.
+override-dependencies = ["beartype>=0.22"]
