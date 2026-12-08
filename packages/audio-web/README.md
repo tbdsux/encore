@@ -1,21 +1,22 @@
 # @encore/audio-web
 
-Browser audio engine for `apps/web` (plan §5.1, §11.1). Today it holds only the pure math the DSP code will build on:
+Browser audio engine for `apps/web` (plan §5.1, §11.1).
 
-| Export                  | What it does                                                              |
-| :---------------------- | :------------------------------------------------------------------------ |
-| `semitonesToPitchRatio` | Key shift in semitones → pitch ratio (`2 ** (n / 12)`)                    |
-| `dbToGain` / `gainToDb` | Decibels ↔ linear amplitude gain                                          |
-| `lufsGainDb`            | Offset (dB) from a measured loudness to the target: manifest `lufsGainDb` |
-| `TARGET_LUFS`           | `-14`, the party loudness target (plan §3.4)                              |
+| Export                  | What it does                                                                                                                      |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| `Player`                | Plays one song through Signalsmith Stretch (WASM in an `AudioWorklet`): independent key and tempo, position in original song time |
+| `positionAt`            | The player's clock: song position at an audio context time                                                                        |
+| `semitonesToPitchRatio` | Key shift in semitones → pitch ratio (`2 ** (n / 12)`)                                                                            |
+| `dbToGain` / `gainToDb` | Decibels ↔ linear amplitude gain                                                                                                  |
+| `lufsGainDb`            | Offset (dB) from a measured loudness to the target: manifest `lufsGainDb`                                                         |
+| `TARGET_LUFS`           | `-14`, the party loudness target (plan §3.4)                                                                                      |
 
-Apply a manifest's normalization with `dbToGain(manifest.lufsGainDb ?? 0)`.
+`Player.create(context)` needs an `AudioContext` created and resumed in a click handler (browsers only start audio after a gesture). `load(url)` fetches and decodes the whole file, then `play`, `pause`, `seek`, `setKey` and `setTempo` reschedule the stretch node; `positionMs` is what is being heard, so lyrics stay in sync at any tempo. `setLoudness(manifest.lufsGainDb)` levels the song behind a limiter; `undefined` (online songs) runs it through a gentle compressor instead.
 
 ## Planned modules
 
 - 3-stem mixer: `instrumental` / `backing` / `lead` locked to one 48 kHz sample clock, with gain presets (Full Backing, Guide Vocals, Acapella).
-- Pitch and tempo engine: Signalsmith Stretch or Rubber Band compiled to WASM, run in an `AudioWorklet` (key ±12 semitones, tempo 0.75–1.25×).
-- Master media clock: the output sample counter drives lyric sweep, pitch bars and video, reporting original (unstretched) media time.
+- Streaming decode, so long songs need not sit in memory whole.
 - Phone-as-a-Mic pitch detector: on-device F0 estimation streaming `mic.pitch_frame` telemetry over the room WebSocket.
 
 ## Commands
