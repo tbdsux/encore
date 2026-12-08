@@ -20,6 +20,9 @@ import (
 
 	"github.com/encore-karaoke/encore/core/api"
 	"github.com/encore-karaoke/encore/core/index"
+	"github.com/encore-karaoke/encore/core/library"
+	"github.com/encore-karaoke/encore/core/lyrics"
+	"github.com/encore-karaoke/encore/core/sources"
 )
 
 // The web build, copied here by `bun run build` (see package.json "embed-web"). Only
@@ -47,6 +50,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	flags := flag.NewFlagSet("encore-server", flag.ContinueOnError)
 	addr := flags.String("addr", envOr(getenv, "ENCORE_ADDR", ":8080"), "listen address (env ENCORE_ADDR)")
 	dataDir := flags.String("data-dir", envOr(getenv, "ENCORE_DATA_DIR", "data"), "where the library database lives (env ENCORE_DATA_DIR)")
+	libraryDir := flags.String("library-dir", getenv("ENCORE_LIBRARY_DIR"), "music folder to scan at startup (env ENCORE_LIBRARY_DIR)")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return nil
 	} else if err != nil {
@@ -62,6 +66,28 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	}
 	defer func() { _ = db.Close() }()
 
+	if *libraryDir != "" {
+		scanCtx, cancelScan := context.WithCancel(ctx)
+		scanned := make(chan struct{})
+		defer func() { cancelScan(); <-scanned }() // stop the scan before closing the index
+		go func() {
+			defer close(scanned)
+			start := time.Now()
+			n, err := library.Scan(scanCtx, db, *libraryDir)
+			if err != nil {
+				slog.Error("library scan", "dir", *libraryDir, "err", err)
+				return
+			}
+			slog.Info("library scanned", "dir", *libraryDir, "newOrChanged", n, "took", time.Since(start).Round(time.Millisecond))
+		}()
+	} else {
+		slog.Info("no music folder: set -library-dir or ENCORE_LIBRARY_DIR to play local songs")
+	}
+	online, err := sources.NewYtDlp(filepath.Join(*dataDir, "online"))
+	if err != nil {
+		slog.Info("online search off", "reason", err)
+	}
+
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		return err
@@ -75,7 +101,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 		return err
 	}
 	srv := &http.Server{
-		Handler:           api.New(api.Options{Version: version, Web: web}),
+		Handler: api.New(api.Options{
+			Version: version, Web: web, Songs: db, Online: online, Lyrics: lyrics.NewLRCLIB(version),
+			CacheDir: filepath.Join(*dataDir, "audio"),
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	slog.Info("encore-server listening", "addr", ln.Addr().String(), "version", version, "dataDir", *dataDir)
