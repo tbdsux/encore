@@ -135,7 +135,7 @@ uv run pytest
 docker build -t encore-ai-separator .
 ```
 
-The optional stem separation and pitch worker. For now its CLI (`uv run ai-separator request.json`) validates a job request and reports `no models installed`; models download at runtime, never into git or the image. See [workers/ai-separator/README.md](workers/ai-separator/README.md).
+The optional stem separation and pitch worker. Its CLI (`uv run --extra separator ai-separator request.json`) splits a bundle's audio into `instrumental`, `backing` and `lead` Opus stems; pitch extraction comes later. Models download at runtime, never into git or the image. See [workers/ai-separator/README.md](workers/ai-separator/README.md).
 
 ## Conventions
 

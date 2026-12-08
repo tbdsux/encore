@@ -91,7 +91,7 @@ swift format lint -r --strict Package.swift Sources Tests
 ### Python (`workers/ai-separator`)
 
 ```bash
-uv sync
+uv sync                    # add `--extra separator` for the ML stack (torch) to run real jobs
 uv run ruff check
 uv run ruff format --check
 uv run pytest
@@ -147,7 +147,7 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 | `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore` | Server Docker image, which embeds the web build (Linux)                                                                     |
 | `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`           | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
 | `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
-| `ai-worker.yml`    | `workers/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                               | `uv sync --locked`, ruff check and format check, pytest, worker Docker image (Linux)                                        |
+| `ai-worker.yml`    | `workers/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                               | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, worker Docker image (Linux)              |
 | `commits.yml`      | every PR                                                                                                                     | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 
 Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml` and `lint.yml`.
