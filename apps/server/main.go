@@ -83,10 +83,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	} else {
 		slog.Info("no music folder: set -library-dir or ENCORE_LIBRARY_DIR to play local songs")
 	}
-	online, err := sources.NewYtDlp(filepath.Join(*dataDir, "online"))
-	if err != nil {
-		slog.Info("online search off", "reason", err)
-	}
+	online := sources.NewYtDlp(filepath.Join(*dataDir, "online"))
 
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {

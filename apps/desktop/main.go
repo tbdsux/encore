@@ -151,10 +151,7 @@ func main() {
 	if dir := lib.Folder(); dir != "" {
 		go func() { _ = lib.scan(context.Background(), dir) }() // pick up changes since last run
 	}
-	online, err := sources.NewYtDlp(filepath.Join(dataDir, "online"))
-	if err != nil {
-		slog.Info("online search off", "reason", err)
-	}
+	online := sources.NewYtDlp(filepath.Join(dataDir, "online"))
 
 	// Built apps load their pages from mygo://localhost/, so this scheme serves the web build and
 	// /api together, as the self-hosted server does over HTTP: the web app's relative /api/v1
