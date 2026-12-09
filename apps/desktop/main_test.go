@@ -1,15 +1,53 @@
 package main
 
 import (
+	"context"
+	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/encore-karaoke/encore/core/index"
 )
 
-func TestWithToolDirs(t *testing.T) {
-	sep := string(filepath.ListSeparator)
-	if got := withToolDirs("/usr/bin" + sep + "/opt/homebrew/bin"); got != "/usr/bin"+sep+"/opt/homebrew/bin"+sep+"/usr/local/bin" {
-		t.Errorf("withToolDirs = %q", got)
+func TestLogTo(t *testing.T) {
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dir := t.TempDir()
+	name := filepath.Join(dir, "encore.log")
+	write := func(size int64) {
+		t.Helper()
+		f, err := os.Create(name) //nolint:gosec // a test file
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+	}
+	for _, tc := range []struct {
+		size, kept int64 // kept: how many of the old (zero) bytes stay before the new line
+	}{
+		{size: 10, kept: 10},
+		{size: maxLogSize + 1, kept: 0},
+	} {
+		write(tc.size)
+		if err := logTo(dir); err != nil {
+			t.Fatal(err)
+		}
+		slog.Info("hello from the test")
+		b, err := os.ReadFile(name) //nolint:gosec // a test file
+		if err != nil {
+			t.Fatal(err)
+		}
+		added := int64(len(b)) - tc.kept
+		if added <= 0 || added > 200 || strings.Trim(string(b[:tc.kept]), "\x00") != "" ||
+			!strings.Contains(string(b[tc.kept:]), "hello from the test") {
+			t.Errorf("log of %d bytes: %d bytes after a line; want %d old bytes, then the line", tc.size, len(b), tc.kept)
+		}
 	}
 }
 
@@ -23,5 +61,67 @@ func TestLibraryFolder(t *testing.T) {
 	}
 	if got := l.Folder(); got != "/Music" {
 		t.Errorf("Folder = %q", got)
+	}
+}
+
+func TestWhileJobs(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	events := make(chan string, 10)
+	idle := make(chan struct{}, 1)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		whileJobs(ctx, db, 5*time.Millisecond, []string{index.JobDownload}, func() func() {
+			events <- "hold"
+			return func() { events <- "release" }
+		}, func() {
+			select {
+			case idle <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	waitIdle := func() {
+		t.Helper()
+		select {
+		case <-idle:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no idle check")
+		}
+	}
+	// A check that finds no job is idle even when none was held: jobs may come and go between two.
+	waitIdle()
+	next := func(want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("got %s, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no %s", want)
+		}
+	}
+	job, err := index.AddJob(ctx, db, index.Job{Type: index.JobDownload, CatalogID: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next("hold")
+	time.Sleep(50 * time.Millisecond) // more checks while active hold nothing more
+	if err := index.FinishJob(ctx, db, job.ID, index.JobDone, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	next("release")
+	<-idle // one may be left from before the hold
+	waitIdle()
+	cancel()
+	<-stopped
+	if len(events) != 0 {
+		t.Errorf("%d more events after the jobs ended", len(events))
 	}
 }

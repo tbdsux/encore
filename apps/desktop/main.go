@@ -7,19 +7,21 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/api"
+	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -117,26 +119,113 @@ func (l *Library) scan(ctx context.Context, dir string) error {
 	return nil
 }
 
-// toolDirs are where package managers put ffmpeg and yt-dlp on macOS. An app opened from the
-// Finder gets launchd's PATH, which has none of them.
-var toolDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
+// maxLogSize is how large encore.log may grow before the next start empties it.
+const maxLogSize = 5 << 20
 
-func withToolDirs(path string) string {
-	dirs := filepath.SplitList(path)
-	for _, d := range toolDirs {
-		if !slices.Contains(dirs, d) {
-			dirs = append(dirs, d)
+// logTo sends log and slog (whose default handler writes through log) to stderr and to
+// encore.log in dir, emptied first when over maxLogSize.
+func logTo(dir string) error {
+	name := filepath.Join(dir, "encore.log")
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if info, err := os.Stat(name); err == nil && info.Size() > maxLogSize {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(name, flags, 0o600) //nolint:gosec // the app's own logs folder
+	if err != nil {
+		return err
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, f))
+	return nil
+}
+
+// whileJobs calls hold when jobs of the given types become active (queued, waiting or running)
+// and the release it returned once none is left, then idle on every check that finds none,
+// checking every interval until ctx is done.
+func whileJobs(ctx context.Context, db *sql.DB, every time.Duration, types []string, hold func() (release func()), idle func()) {
+	var release func()
+	for {
+		active, err := index.HasActiveJobs(ctx, db, types...)
+		switch {
+		case err != nil:
+			if ctx.Err() == nil {
+				slog.Warn("job check", "err", err)
+			}
+		case active:
+			if release == nil {
+				release = hold()
+			}
+		default:
+			if release != nil {
+				release()
+				release = nil
+			}
+			idle() // also after jobs that came and went between two checks
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
 		}
 	}
-	return strings.Join(dirs, string(filepath.ListSeparator))
+}
+
+// askToQuit asks before quitting while jobs of the given types are active, which would stop them
+// until the next launch. Its listeners run on the main thread.
+func askToQuit(db *sql.DB, types []string) {
+	var asking, confirmed atomic.Bool
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if confirmed.Load() || e.SessionEnding { // the OS ends the session: no dialog then
+			return
+		}
+		if asking.Load() {
+			e.PreventDefault()
+			return
+		}
+		if active, err := index.HasActiveJobs(context.Background(), db, types...); err != nil || !active {
+			return
+		}
+		e.PreventDefault()
+		asking.Store(true)
+		go func() {
+			defer asking.Store(false)
+			r, err := mygo.Dialog.Message(mygo.MessageOptions{
+				Type:    mygo.MessageWarning,
+				Message: "Quit while Encore is getting and splitting songs?",
+				Detail:  "The songs left in the queue continue the next time you open Encore.",
+				Buttons: []string{"Quit", "Cancel"},
+			})
+			if err == nil && r.Button == 0 {
+				confirmed.Store(true)
+				mygo.App.Quit()
+			}
+		}()
+	})
 }
 
 func main() {
+	lib := &Library{}
+	mygo.Bind(&Stage{}, lib)
+	if os.Getenv("MYGO_GENERATE") != "" {
+		// `mygo generate` runs the app only for Run to write the bindings: no folders, index or jobs.
+		if err := mygo.App.Run(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if !mygo.App.RequestSingleInstanceLock() {
+		return // the running instance shows its window; two would run the same jobs
+	}
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.Setenv("PATH", withToolDirs(os.Getenv("PATH"))); err != nil {
+	// Opened from the Finder, the app has no terminal to log to, and launchd's PATH lacks the tools.
+	if dir, err := mygo.App.Path(mygo.PathLogs); err != nil {
+		slog.Warn("no log file", "err", err)
+	} else if err := logTo(dir); err != nil {
+		slog.Warn("no log file", "err", err)
+	}
+	if err := os.Setenv("PATH", sources.ToolDirs(os.Getenv("PATH"))); err != nil {
 		log.Fatal(err)
 	}
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
@@ -147,28 +236,60 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	lib := &Library{db: db, settings: filepath.Join(dataDir, "settings.json")}
-	if dir := lib.Folder(); dir != "" {
-		go func() { _ = lib.scan(context.Background(), dir) }() // pick up changes since last run
-	}
+	lib.db, lib.settings = db, filepath.Join(dataDir, "settings.json")
+	// Picks up changes since the last run, then keeps the library in step with the folder.
+	go library.Watch(context.Background(), db, lib.Folder, library.RescanEvery, &lib.mu)
 	online := sources.NewYtDlp(filepath.Join(dataDir, "online"))
+	// Drop cached downloads and video audio unused for 30 days.
+	go sources.Sweep(filepath.Join(dataDir, "online"), 30*24*time.Hour)
+	go sources.Sweep(filepath.Join(dataDir, "audio"), 30*24*time.Hour)
+	version := mygo.App.Version()
+	lrclib := lyrics.NewLRCLIB(version)
+	var runner *ai.Runner
+	if command := ai.FindWorker(os.Getenv, dataDir); command != nil {
+		runner = ai.NewRunner(db, command)
+		slog.Info("ai worker", "command", command)
+	} else {
+		slog.Info("ai upgrades off: run `bun run worker:install`")
+	}
+	songCatalog := catalog.New(db, online, lrclib, lib.Folder, runner)
+	if err := songCatalog.Load(context.Background()); err != nil {
+		slog.Error("catalog load", "err", err)
+	}
+	if err := index.RequeueRunning(context.Background(), db); err != nil { // jobs a crash left running
+		slog.Error("requeue jobs", "err", err)
+	}
+	jobsCtx, stopJobs := context.WithCancel(context.Background())
+	var jobs sync.WaitGroup
+	// The job types something runs: without a runner, upgrades wait for a run that has one.
+	types := []string{index.JobDownload}
+	jobs.Go(func() { songCatalog.Run(jobsCtx) })
+	if runner != nil {
+		types = append(types, index.JobUpgrade)
+		jobs.Go(func() { runner.Run(jobsCtx) })
+	}
 
 	// Built apps load their pages from mygo://localhost/, so this scheme serves the web build and
 	// /api together, as the self-hosted server does over HTTP: the web app's relative /api/v1
 	// calls work unchanged. Under `mygo dev` pages come from devUrl instead, whose Vite proxy
 	// sends /api to a server on :8080.
-	version := mygo.App.Version()
 	handler := api.New(api.Options{
-		Version: version, Web: web, Songs: db, Online: online, Lyrics: lyrics.NewLRCLIB(version),
-		CacheDir: filepath.Join(dataDir, "audio"),
+		Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
+		CacheDir: filepath.Join(dataDir, "audio"), Library: lib.Folder,
+		AI: runner, Catalog: songCatalog,
 	})
 	if err := mygo.Protocol.Handle("mygo", handler); err != nil {
 		log.Fatal(err)
 	}
-	mygo.Bind(&Stage{}, lib)
 
-	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+	var win *mygo.Window // main thread only
+	showWindow := func() {
+		if win != nil && !win.IsDestroyed() {
+			win.Restore()
+			win.Show()
+			return
+		}
+		win = mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Encore",
 			URL:             "/",
 			Width:           1280,
@@ -178,8 +299,37 @@ func main() {
 			BackgroundColor: "#130b14", // --encore-color-surface-base, until the page paints
 			StateKey:        "main",
 		})
+	}
+	mygo.App.OnSecondInstance(func([]string, string) { showWindow() })
+	mygo.App.OnActivate(func(visible bool) { // the Dock icon of an app whose windows are closed
+		if !visible {
+			showWindow()
+		}
+	})
+	// Closing the last window quits, unless jobs are active: then Encore finishes them first.
+	mygo.App.OnWindowAllClosed(func() {
+		if active, err := index.HasActiveJobs(context.Background(), db, types...); err != nil || !active {
+			mygo.App.Quit()
+		}
+	})
+	if !mygo.IsDev() { // `mygo dev` quits the app to reload it, and kills it 3 s later: no dialog there
+		askToQuit(db, types)
+	}
+	mygo.App.WhenReady(func() {
+		showWindow()
+		jobs.Go(func() {
+			whileJobs(jobsCtx, db, 30*time.Second, types, func() func() {
+				return mygo.Power.KeepAwake("Getting and splitting songs", false)
+			}, func() {
+				if len(mygo.Windows()) == 0 { // the window was closed while jobs ran
+					mygo.App.Quit()
+				}
+			})
+		})
 	})
 	err = mygo.App.Run()
+	stopJobs() // also stops a running AI worker, which would otherwise outlive the app
+	jobs.Wait()
 	_ = db.Close()
 	if err != nil {
 		log.Fatal(err)
