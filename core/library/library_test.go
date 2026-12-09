@@ -1,13 +1,18 @@
 package library
 
 import (
+	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,6 +59,17 @@ func TestTitleFromName(t *testing.T) {
 	}
 }
 
+func TestTagYearsAndGenres(t *testing.T) {
+	for date, want := range map[string]string{"1982": "1980s", "2009-04-08": "2000s", "": "", "n/a": ""} {
+		if _, decade := yearOf(date); decade != want {
+			t.Errorf("yearOf(%q) decade = %q, want %q", date, decade, want)
+		}
+	}
+	if got := genresOf("J-Pop; Anime /Rock,"); !slices.Equal(got, []string{"J-Pop", "Anime", "Rock"}) {
+		t.Errorf("genresOf = %q", got)
+	}
+}
+
 func TestSongIDIsAStableUUID(t *testing.T) {
 	id := songID("Toto/Africa.mp3")
 	if id != songID("Toto/Africa.mp3") || id == songID("Toto/Rosanna.mp3") {
@@ -81,9 +97,14 @@ func TestScan(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hi"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A bundle is one song: the audio inside it is not a song of its own.
+	for name, body := range bundleFiles {
+		writeFile(t, filepath.Join(dir, "Paper Lanterns.ksong", name), body)
+	}
+	writeSilence(t, filepath.Join(dir, "Paper Lanterns.ksong", "audio", "stem.wav"), 1)
 
-	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
-		t.Fatalf("Scan = %d, %v; want 1 song", n, err)
+	if n, err := Scan(ctx, db, dir); err != nil || n != 2 {
+		t.Fatalf("Scan = %d, %v; want a song and a bundle", n, err)
 	}
 	found, err := index.SearchSongs(ctx, db, "africa", index.Filter{}, 10)
 	if err != nil || len(found) != 1 {
@@ -103,7 +124,7 @@ func TestScan(t *testing.T) {
 
 	// A lyrics file dropped beside the song is a change: its words become searchable.
 	lrc := filepath.Join(dir, "Toto - Africa.lrc")
-	if err := os.WriteFile(lrc, []byte("[00:00.50]<00:00.50>I <00:00.80>hear <00:01.20>drums <00:01.80>"), 0o600); err != nil {
+	if err := os.WriteFile(lrc, []byte("[00:00.50]<00:00.50>Zib <00:00.80>zab <00:01.20>zorbles <00:01.80>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chtimes(lrc, time.Time{}, time.Now().Add(time.Minute)); err != nil {
@@ -112,7 +133,7 @@ func TestScan(t *testing.T) {
 	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
 		t.Errorf("rescan after adding lyrics = %d, %v; want 1", n, err)
 	}
-	found, err = index.SearchSongs(ctx, db, "drums", index.Filter{}, 10)
+	found, err = index.SearchSongs(ctx, db, "zorbles", index.Filter{}, 10)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("lyric search = %d results, %v", len(found), err)
 	}
@@ -126,8 +147,214 @@ func TestScan(t *testing.T) {
 	if _, err := Scan(ctx, db, dir); err != nil {
 		t.Fatal(err)
 	}
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 1 {
+		t.Errorf("after deleting a file %d songs are indexed, want only the bundle", len(found))
+	}
+	// An emptied folder looks like an unmounted drive: its songs stay.
+	if err := os.RemoveAll(filepath.Join(dir, "Paper Lanterns.ksong")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, db, dir); err != nil {
+		t.Fatal(err)
+	}
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 1 {
+		t.Errorf("an empty folder dropped its songs: %d left", len(found))
+	}
+	// Songs of another folder go when that folder is scanned.
+	if _, err := Scan(ctx, db, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 0 {
-		t.Errorf("deleted file still indexed: %d songs", len(found))
+		t.Errorf("songs of the old folder stayed: %d", len(found))
+	}
+}
+
+func TestOfflineFolder(t *testing.T) {
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.txt")
+	writeFile(t, notes, "hi")
+	drive := filepath.Join(dir, "drive")
+	if err := os.Mkdir(drive, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	put := func(id, path string) {
+		t.Helper()
+		if err := index.PutSong(ctx, db, index.Song{ID: id, Path: path, Title: id, Artist: "Someone", Manifest: []byte(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("s-beside", filepath.Join(dir, "drive0", "Beside.ksong")) // a folder whose name starts like it
+	for path, want := range map[string]bool{dir: true, drive: true, notes: false, filepath.Join(dir, "missing"): false} {
+		if got := Reachable(ctx, db, path); got != want {
+			t.Errorf("Reachable(%s) = %v, want %v", path, got, want)
+		}
+	}
+	put("s-on-drive", filepath.Join(drive, "Song.ksong"))
+	if Reachable(ctx, db, drive) {
+		t.Error("an empty folder the index has songs in is reachable")
+	}
+	if _, err := Scan(ctx, db, drive); !errors.Is(err, ErrFolderOffline) {
+		t.Errorf("Scan of an unplugged drive's mount point = %v, want ErrFolderOffline", err)
+	}
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 2 {
+		t.Errorf("Scan of an unplugged drive left %d songs, want both", len(found))
+	}
+}
+
+func TestScanSweepsCrashedSaves(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	dir := t.TempDir()
+	old, fresh := filepath.Join(dir, ".saving-1"), filepath.Join(dir, ".saving-2")
+	for _, d := range []string{old, fresh} {
+		writeFile(t, filepath.Join(d, "audio.m4a"), "audio")
+	}
+	if err := os.Chtimes(old, time.Time{}, time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, db, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a crashed save's folder is still there: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("a save in progress was removed: %v", err)
+	}
+}
+
+func TestScanDuplicateAndMovedBundles(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	dir := t.TempDir()
+	first, copied := filepath.Join(dir, "A.ksong"), filepath.Join(dir, "B.ksong")
+	for _, bundle := range []string{first, copied} {
+		for name, body := range bundleFiles {
+			writeFile(t, filepath.Join(bundle, name), body)
+		}
+	}
+	const id = "01JF8Z5Q4N2V7XK3M9T6R8W0YC"
+	for scan := range 4 {
+		if _, err := Scan(ctx, db, dir); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := index.GetSong(ctx, db, id); err != nil || s.Path != first {
+			t.Fatalf("scan %d: song at %q, %v; want it to stay at %q", scan+1, s.Path, err, first)
+		}
+	}
+	if _, err := index.SetLyricOffset(ctx, db, id, 250); err != nil {
+		t.Fatal(err)
+	}
+
+	// Its copy deleted and the bundle moved within the folder, it keeps its row and offset.
+	if err := os.RemoveAll(copied); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(dir, "Moved", "A.ksong")
+	if err := os.MkdirAll(filepath.Dir(moved), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(first, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, db, dir); err != nil {
+		t.Fatal(err)
+	}
+	s, err := index.GetSong(ctx, db, id)
+	var m Manifest
+	if err != nil || s.Path != moved || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != 250 {
+		t.Errorf("moved bundle: at %q (%v), lyricOffsetMs %d; want %q and 250", s.Path, err, m.LyricOffsetMs, moved)
+	}
+
+	// Renamed by case only: on a case-insensitive disk the old name still opens it, and it is the
+	// same folder, not a copy.
+	renamed := filepath.Join(dir, "Moved", "a.ksong")
+	if err := os.Rename(moved, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(moved); err == nil {
+		if _, err := Scan(ctx, db, dir); err != nil {
+			t.Fatal(err)
+		}
+		s, err := index.GetSong(ctx, db, id)
+		if err != nil || s.Path != renamed || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != 250 {
+			t.Errorf("bundle renamed by case: at %q (%v), lyricOffsetMs %d; want %q and 250", s.Path, err, m.LyricOffsetMs, renamed)
+		}
+	}
+
+	// Another song's folder overwritten with a copy of this one: that song is gone.
+	const otherID = "01JF8Z5Q4N2V7XK3M9T6R8W0YD"
+	other := filepath.Join(dir, "C.ksong")
+	for name, body := range bundleFiles {
+		writeFile(t, filepath.Join(other, name), strings.Replace(body, id, otherID, 1))
+	}
+	if _, err := Scan(ctx, db, dir); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(other, "manifest.json"), bundleFiles["manifest.json"])
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(other, "manifest.json"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	for scan := range 2 {
+		if _, err := Scan(ctx, db, dir); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := index.GetSong(ctx, db, otherID); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("scan %d: the overwritten song is still at %q, %v", scan+1, s.Path, err)
+		}
+		if s, err := index.GetSong(ctx, db, id); err != nil || s.Path == other {
+			t.Errorf("scan %d: the song is at %q, %v; want it to stay where it was", scan+1, s.Path, err)
+		}
+	}
+}
+
+func TestWatch(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	dir := t.TempDir()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Watch(ctx, db, func() string { return dir }, 20*time.Millisecond, new(sync.Mutex))
+	}()
+	writeSilence(t, filepath.Join(dir, "Late Arrival.wav"), 1)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if found, _ := index.SearchSongs(ctx, db, "late", index.Filter{}, 10); len(found) == 1 {
+			break
+		}
+	}
+	cancel()
+	<-done
+	if found, _ := index.SearchSongs(t.Context(), db, "late", index.Filter{}, 10); len(found) != 1 {
+		t.Error("a file added while watching was not indexed")
 	}
 }
 
@@ -202,6 +429,54 @@ func TestVideoSongs(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(dst)); len(entries) != 1 {
 		t.Errorf("temporary files left behind: %v", entries)
+	}
+}
+
+func TestSidecarFindsUltraStarSongsByTheirMP3(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "Duet Star [instrumental].mp3")
+	writeFile(t, audio, "mp3")
+	writeFile(t, filepath.Join(dir, "Ultra Pair - Duet Star.txt"), "#TITLE:Duet Star\n#MP3:duet star [Instrumental].mp3\n#BPM:120\n: 0 4 60 Sing\nE\n")
+	writeFile(t, filepath.Join(dir, "notes.txt"), "not a song")
+	if txt, ok := Sidecar(audio); !ok || filepath.Base(txt) != "Ultra Pair - Duet Star.txt" {
+		t.Errorf("Sidecar = %q, %v; want the UltraStar song naming it", txt, ok)
+	}
+	writeFile(t, filepath.Join(dir, "Duet Star [instrumental].lrc"), "[00:01.00]hi")
+	if txt, _ := Sidecar(audio); filepath.Ext(txt) != ".lrc" {
+		t.Errorf("Sidecar = %q; a file with the audio's name comes first", txt)
+	}
+	other := filepath.Join(dir, "Other.mp3")
+	writeFile(t, other, "mp3")
+	if txt, ok := Sidecar(other); ok {
+		t.Errorf("Sidecar(Other.mp3) = %q; no song names it", txt)
+	}
+}
+
+func TestCDGSongs(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	writeSilence(t, filepath.Join(dir, "Toto - Africa.wav"), 1)
+	writeFile(t, filepath.Join(dir, "Toto - Africa.cdg"), strings.Repeat("\x09", 24))
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
+		t.Fatalf("Scan = %d, %v; want one song (the .cdg is not a song)", n, err)
+	}
+	found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10)
+	var m Manifest
+	if err := json.Unmarshal(found[0], &m); err != nil {
+		t.Fatal(err)
+	}
+	video := m.Assets["video"]
+	if video.Path != "Toto - Africa.cdg" || video.MimeType != CDGType || video.SizeBytes != 24 ||
+		!m.Capabilities.HasVideo || !m.Capabilities.VideoHasBurnedLyrics || m.Source.Type != "legacy_cdg" {
+		t.Errorf("CDG manifest = %+v", m)
 	}
 }
 

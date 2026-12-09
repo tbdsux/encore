@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/encore-karaoke/encore/core/index"
@@ -65,6 +66,9 @@ type Manifest struct {
 	Title         string           `json:"title"`
 	Artist        string           `json:"artist"`
 	Album         string           `json:"album,omitempty"`
+	Year          int              `json:"year,omitempty"`
+	Decade        string           `json:"decade,omitempty"`
+	Genres        []string         `json:"genres,omitempty"`
 	DurationMs    int64            `json:"durationMs"`
 	LufsGainDb    *float64         `json:"lufsGainDb,omitempty"`
 	LyricOffsetMs int              `json:"lyricOffsetMs"`
@@ -73,6 +77,9 @@ type Manifest struct {
 	Capabilities  Capabilities     `json:"capabilities"`
 	Assets        map[string]Asset `json:"assets"`
 	Source        Source           `json:"source"`
+	Alignment     *Alignment       `json:"alignment,omitempty"`
+	Reviewed      bool             `json:"reviewed,omitempty"`
+	Warnings      []string         `json:"warnings,omitempty"`
 }
 
 // Singer is a singer slot (manifest.schema.json#/$defs/singer).
@@ -92,6 +99,14 @@ type Capabilities struct {
 	VideoHasBurnedLyrics bool `json:"videoHasBurnedLyrics"`
 }
 
+// Alignment says how many lyric lines the AI worker tried to word-align and how many it kept,
+// and how far it moved the whole record first.
+type Alignment struct {
+	Lines   int `json:"lines"`
+	Aligned int `json:"aligned"`
+	ShiftMs int `json:"shiftMs,omitempty"`
+}
+
 // Asset is one file of a song (manifest.schema.json#/$defs/asset).
 type Asset struct {
 	Path      string `json:"path"`
@@ -102,76 +117,156 @@ type Asset struct {
 
 // Source records where a song came from.
 type Source struct {
-	Type       string `json:"type"`
-	Reference  string `json:"reference,omitempty"`
-	ImportedAt string `json:"importedAt,omitempty"`
+	Type       string        `json:"type"`
+	Reference  string        `json:"reference,omitempty"`
+	Lyrics     *LyricsSource `json:"lyrics,omitempty"`
+	ImportedAt string        `json:"importedAt,omitempty"`
 }
 
-// Scan indexes every audio file under dir: new and changed files are probed with ffprobe and
-// stored, files that are gone are removed. Unchanged files are skipped, so rescans are cheap; a
-// lyrics sidecar added or edited beside a file counts as a change.
-// shortcut: one file at a time and only when called (at startup); add a folder watcher and a
-// worker pool when libraries get big.
+// LyricsSource is the record a song's lyrics came from, e.g. {"lrclib", "123"}.
+type LyricsSource struct {
+	Provider string `json:"provider"`
+	ID       string `json:"id"`
+}
+
+// ErrFolderOffline means the music folder is not reachable (Reachable), e.g. its drive is
+// unplugged.
+var ErrFolderOffline = errors.New("library: the music folder is not connected")
+
+// Reachable reports whether the music folder dir is there to read: it exists, is a folder, and
+// has something in it unless the index holds no song under it. An empty folder the index has songs
+// in is more likely a mount point without its drive than a library emptied on purpose.
+// shortcut: a library emptied by hand stays unreachable, its songs listed, until a file is put in
+// it; offer to forget its songs if users run into that.
+func Reachable(ctx context.Context, db *sql.DB, dir string) bool {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	f, err := os.Open(dir) //nolint:gosec // the configured music folder
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	names, err := f.Readdirnames(1) // fails on a file; io.EOF when empty
+	if len(names) > 0 {
+		return true
+	}
+	if !errors.Is(err, io.EOF) {
+		return false
+	}
+	var held bool
+	// The paths under dir sort between dir+separator and dir+(the character after it).
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM songs WHERE path > ? AND path < ?)`,
+		dir+string(filepath.Separator), dir+string(filepath.Separator+1)).Scan(&held)
+	return err == nil && !held
+}
+
+// staleSave is how old a .saving-* folder must be to be left by a save that crashed (SaveBundle
+// renames it when done) rather than one in progress.
+const staleSave = time.Hour
+
+// Scan indexes every audio and video file and every .ksong bundle under dir: new and changed ones
+// are read (files probed with ffprobe) and stored, ones that are gone are removed. Unchanged files
+// are skipped, so rescans are cheap; a lyrics sidecar added or edited beside a file counts as a
+// change, and a bundle changes with its manifest. A bundle moved within dir keeps its row (and
+// lyric offset); a second bundle with a song id indexed elsewhere in dir is skipped. A folder that
+// is not Reachable changes nothing: Scan returns ErrFolderOffline. Folders crashed saves left in
+// dir are removed.
+// shortcut: one file at a time; add a worker pool when libraries get big.
 func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return 0, err
+	}
+	if !Reachable(ctx, db, dir) {
+		return 0, ErrFolderOffline
+	}
 	ffprobe, err := exec.LookPath("ffprobe")
 	if err != nil {
 		return 0, errors.New("ffprobe not found: install ffmpeg to scan a music folder")
 	}
 	ffmpeg, _ := exec.LookPath("ffmpeg") // without it songs play unnormalized
-	dir, err = filepath.Abs(dir)
-	if err != nil {
-		return 0, err
-	}
 	known, err := index.SongStamps(ctx, db)
 	if err != nil {
 		return 0, err
 	}
 	seen := map[string]bool{}
+	added := map[string]bool{}                   // ids put this scan: a moved bundle's old path must not delete it
+	ultraStars := map[string]map[string]string{} // each folder's, read once a scan
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
 		}
 		if strings.HasPrefix(d.Name(), ".") && path != dir {
 			if d.IsDir() {
+				sweep(dir, path, d)
 				return filepath.SkipDir
 			}
 			return nil
 		}
+		bundle := IsBundle(path)
 		mime, _, ok := MediaType(path)
-		if d.IsDir() || !ok {
+		if !bundle && (d.IsDir() || !ok) {
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
+		var skip error // a bundle folder is read as one song, not walked into
+		if d.IsDir() {
+			skip = filepath.SkipDir
 		}
-		seen[path] = true
-		modTime := info.ModTime().UnixNano()
-		if lrc, ok := Sidecar(path); ok {
-			if s, err := os.Stat(lrc); err == nil {
-				modTime = max(modTime, s.ModTime().UnixNano())
+		var size, modTime int64
+		if bundle {
+			if size, modTime, err = bundleStamp(path); err != nil {
+				slog.Warn("library: skipping bundle", "path", path, "err", err)
+				return skip
+			}
+		} else {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			size, modTime = info.Size(), info.ModTime().UnixNano()
+			lrc, _ := sidecar(path, ultraStars)
+			cdg, _ := cdgOf(path)
+			for _, extra := range []string{lrc, cdg} {
+				if s, err := os.Stat(extra); extra != "" && err == nil {
+					modTime = max(modTime, s.ModTime().UnixNano())
+				}
 			}
 		}
-		if k, ok := known[path]; ok && k.Size == info.Size() && k.ModTime == modTime {
-			return nil
+		seen[path] = true
+		if k, ok := known[path]; ok && k.Size == size && k.ModTime == modTime {
+			return skip
 		}
-		song, err := probeSong(ctx, ffprobe, ffmpeg, dir, path, mime, info)
+		var song index.Song
+		if bundle {
+			song, err = readBundle(path)
+		} else {
+			song, err = probeSong(ctx, ffprobe, ffmpeg, dir, path, mime, size)
+		}
 		if err != nil {
 			slog.Warn("library: skipping file", "path", path, "err", err)
-			return nil
+			return skip
 		}
-		song.ModTime = modTime
+		if bundle && indexedElsewhere(ctx, db, dir, path, song.ID) {
+			delete(seen, path) // a song indexed at this path before, which it no longer holds, goes
+			return skip
+		}
+		song.Size, song.ModTime = size, modTime
 		if err := index.PutSong(ctx, db, song); err != nil {
 			return err
 		}
+		added[song.ID] = true
 		indexed++
-		return nil
+		return skip
 	})
 	if err != nil {
 		return indexed, err
 	}
+	// A folder that held songs and is now empty is more likely an unmounted drive than a deleted
+	// library: its songs stay until files show up again.
 	for path, k := range known {
-		if !seen[path] {
+		if !seen[path] && !added[k.ID] && (len(seen) > 0 || !strings.HasPrefix(path, dir+string(filepath.Separator))) {
 			if err := index.DeleteSong(ctx, db, k.ID); err != nil {
 				return indexed, err
 			}
@@ -180,7 +275,84 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 	return indexed, nil
 }
 
-func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, info fs.FileInfo) (index.Song, error) {
+// duplicates are the bundles Scan skipped for indexedElsewhere, so each is logged once.
+var duplicates sync.Map
+
+// indexedElsewhere reports whether a bundle's song id is indexed at another path in dir that is
+// still there, as with a copied bundle: indexing both would flip the song between them each scan.
+// A path outside dir does not count, as this scan drops it, nor does the same folder under
+// another name (a rename that changes only case, on a case-insensitive disk).
+func indexedElsewhere(ctx context.Context, db *sql.DB, dir, path, id string) bool {
+	other, err := index.GetSong(ctx, db, id)
+	if err != nil || other.Path == path || !strings.HasPrefix(other.Path, dir+string(filepath.Separator)) {
+		return false
+	}
+	held, err := os.Stat(other.Path)
+	if err != nil {
+		return false
+	}
+	if here, err := os.Stat(path); err == nil && os.SameFile(here, held) {
+		return false
+	}
+	if _, logged := duplicates.LoadOrStore(path, true); !logged {
+		slog.Warn("library: skipping a bundle whose song id is another bundle's", "path", path, "other", other.Path)
+	}
+	return true
+}
+
+// sweep removes a folder in dir that a crashed SaveBundle left.
+func sweep(dir, path string, d fs.DirEntry) {
+	if filepath.Dir(path) != dir || !strings.HasPrefix(d.Name(), ".saving-") {
+		return
+	}
+	if info, err := d.Info(); err == nil && time.Since(info.ModTime()) > staleSave {
+		slog.Info("library: removing a crashed save", "path", path)
+		if err := os.RemoveAll(path); err != nil {
+			slog.Warn("library: removing a crashed save", "path", path, "err", err)
+		}
+	}
+}
+
+// RescanEvery is how often Watch rescans the music folder.
+const RescanEvery = 10 * time.Second
+
+// Watch scans folder() now and then every interval until ctx is done, so songs added, changed or
+// removed show up without a restart. folder is read each round, so it may change ("" skips a
+// round); mu is held during each scan. Errors, ErrFolderOffline included, are logged once until
+// they change, and the next round tries again.
+// shortcut: polling, one stat per file a round (Scan skips unchanged files): fine for some ten
+// thousand songs, and network shares often send no file events anyway. Switch to file events
+// if rounds get slow.
+func Watch(ctx context.Context, db *sql.DB, folder func() string, every time.Duration, mu sync.Locker) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	last := ""
+	for {
+		if dir := folder(); dir != "" {
+			mu.Lock()
+			start := time.Now()
+			n, err := Scan(ctx, db, dir)
+			mu.Unlock()
+			switch {
+			case err != nil && ctx.Err() == nil && err.Error() != last:
+				slog.Error("library scan", "dir", dir, "err", err)
+			case err == nil && n > 0:
+				slog.Info("library scanned", "dir", dir, "newOrChanged", n, "took", time.Since(start).Round(time.Millisecond))
+			}
+			last = ""
+			if err != nil {
+				last = err.Error()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, size int64) (index.Song, error) {
 	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-print_format", "json",
 		"-show_entries", "format=duration:format_tags:stream_tags", path).Output()
 	if err != nil {
@@ -238,11 +410,13 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, inf
 		Assets:        map[string]Asset{},
 		Source:        Source{Type: source, Reference: rel, ImportedAt: time.Now().UTC().Format(time.RFC3339)},
 	}
+	m.Year, m.Decade = yearOf(cmp.Or(tags["date"], tags["year"], tags["originaldate"]))
+	m.Genres = genresOf(tags["genre"])
 	if doc != nil && slices.ContainsFunc(doc.Lines, func(l lyrics.Line) bool { return l.Singer == "B" }) {
 		m.DuetMode = "duet"
 		m.Singers = append(m.Singers, Singer{ID: "B", Label: "Singer B", ColorSlot: 1})
 	}
-	file := Asset{Path: filepath.Base(path), MimeType: mime, SizeBytes: info.Size(), SHA256: sum}
+	file := Asset{Path: filepath.Base(path), MimeType: mime, SizeBytes: size, SHA256: sum}
 	if _, video, _ := MediaType(path); video {
 		m.Assets["video"] = file
 		m.Capabilities.HasVideo = true
@@ -251,13 +425,26 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, inf
 	} else {
 		m.Assets["baseAudio"] = file
 	}
+	if cdg, ok := cdgOf(path); ok && !m.Capabilities.HasVideo {
+		info, err := os.Stat(cdg)
+		if err != nil {
+			return index.Song{}, err
+		}
+		sum, err := fileSHA256(cdg)
+		if err != nil {
+			return index.Song{}, err
+		}
+		// CD+G graphics are the song's (burned-in) lyrics, drawn on the audio clock.
+		m.Assets["video"] = Asset{Path: filepath.Base(cdg), MimeType: CDGType, SizeBytes: info.Size(), SHA256: sum}
+		m.Capabilities.HasVideo, m.Capabilities.VideoHasBurnedLyrics = true, true
+		m.Source.Type = "legacy_cdg"
+	}
 	manifest, err := json.Marshal(m)
 	if err != nil {
 		return index.Song{}, err
 	}
 	return index.Song{
-		ID: m.ID, Path: path, Size: info.Size(), ModTime: info.ModTime().UnixNano(),
-		Title: m.Title, Artist: m.Artist, Album: m.Album, Manifest: manifest,
+		ID: m.ID, Path: path, Title: m.Title, Artist: m.Artist, Album: m.Album, Manifest: manifest,
 		Lyrics: text, LyricsWords: doc.Words(),
 	}, nil
 }
@@ -382,6 +569,29 @@ func parseProbe(out []byte) (map[string]string, int64, error) {
 	return tags, int64(seconds * 1000), nil
 }
 
+var leadingYear = regexp.MustCompile(`^\s*(\d{4})`)
+
+// yearOf reads the year a date tag starts with ("1982", "1982-04-08") and its decade ("1980s").
+func yearOf(date string) (int, string) {
+	m := leadingYear.FindStringSubmatch(date)
+	if m == nil {
+		return 0, ""
+	}
+	year, _ := strconv.Atoi(m[1])
+	return year, strconv.Itoa(year/10) + "0s"
+}
+
+// genresOf splits a genre tag ("Pop/Rock", "J-Pop; Anime") into genres.
+func genresOf(tag string) []string {
+	var genres []string
+	for g := range strings.FieldsFuncSeq(tag, func(r rune) bool { return r == '/' || r == ';' || r == ',' || r == '\x00' }) {
+		if g = strings.TrimSpace(g); g != "" {
+			genres = append(genres, g)
+		}
+	}
+	return genres
+}
+
 // titleFromName reads "Artist - Title.mp3"; other names become the title as they are.
 func titleFromName(name, artist string) (string, string) {
 	name = strings.TrimSuffix(name, filepath.Ext(name))
@@ -414,18 +624,88 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// CDGType is the MIME type of CD+G graphics, the video of an MP3+CDG karaoke song.
+const CDGType = "application/x-cdg"
+
+// cdgOf returns the CD+G graphics file beside an audio file (MP3+CDG karaoke), if there is one.
+func cdgOf(audioPath string) (string, bool) {
+	base := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
+	for _, ext := range []string{".cdg", ".CDG"} {
+		if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
+			return base + ext, true
+		}
+	}
+	return "", false
+}
+
 // sidecarTypes are the lyrics files the library reads beside an audio file, richest first.
 var sidecarTypes = []string{".lrc", ".ass", ".ssa", ".txt"}
 
-// Sidecar returns the lyrics file next to an audio file, if there is one. An UltraStar song's
-// .txt counts when it shares the audio's name.
-// shortcut: an UltraStar .txt whose #MP3 names a differently named file is not matched to it.
+// Sidecar returns the lyrics file of an audio file: one beside it with its name, else an
+// UltraStar song (.txt) in its folder whose #MP3 names it.
 func Sidecar(audioPath string) (string, bool) {
+	return sidecar(audioPath, map[string]map[string]string{})
+}
+
+// sidecar is Sidecar with the UltraStar songs of each folder looked up once per ultraStars map.
+func sidecar(audioPath string, ultraStars map[string]map[string]string) (string, bool) {
 	base := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
 	for _, ext := range sidecarTypes {
 		if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
 			return base + ext, true
 		}
 	}
-	return "", false
+	dir := filepath.Dir(audioPath)
+	songs, ok := ultraStars[dir]
+	if !ok {
+		songs = ultraStarSongs(dir)
+		ultraStars[dir] = songs
+	}
+	txt, ok := songs[strings.ToLower(filepath.Base(audioPath))]
+	return txt, ok
+}
+
+// maxUltraStarTexts bounds the .txt files read in a folder to match songs to their audio.
+// shortcut: UltraStar keeps one song per folder, so folders with more .txt files than this
+// (lyrics collections) are not searched.
+const maxUltraStarTexts = 8
+
+// ultraStarSongs maps the audio files that the UltraStar songs in dir name (#MP3, or #AUDIO in
+// format 1.1), lower-cased, to their .txt.
+func ultraStarSongs(dir string) map[string]string {
+	songs := map[string]string{}
+	entries, _ := os.ReadDir(dir) // unreadable: no songs
+	var texts []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".txt") {
+			texts = append(texts, filepath.Join(dir, e.Name()))
+		}
+	}
+	if len(texts) > maxUltraStarTexts {
+		return songs
+	}
+	for _, path := range texts {
+		head, err := readHead(path, 8<<10)
+		if err != nil || !lyrics.IsUltraStar(head) {
+			continue
+		}
+		header, _ := lyrics.ParseUltraStar(head)
+		for _, name := range []string{header["MP3"], header["AUDIO"]} {
+			if name != "" {
+				songs[strings.ToLower(name)] = path
+			}
+		}
+	}
+	return songs
+}
+
+// readHead returns up to n bytes from the start of a file.
+func readHead(path string, n int64) (string, error) {
+	f, err := os.Open(path) //nolint:gosec // a file in the library folder
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, n))
+	return string(b), err
 }
