@@ -1,6 +1,9 @@
-import { Player } from '@encore/audio-web';
-import type { Line, Lyrics } from '@encore/protocol';
+import { Player, type Stem, type StemUrls } from '@encore/audio-web';
+import type { Line, Lyrics, Manifest } from '@encore/protocol';
 import { useEffect, useRef, useState } from 'react';
+
+import { audioUrl } from './api';
+import type { QueueItem } from './mock';
 
 /** Tempo range of the protocol's `Tempo` schema (asyncapi.yaml); the hub rejects values outside it. */
 export const tempoRange = { min: 0.75, max: 1.25 };
@@ -44,8 +47,71 @@ export function unlockAudio(): AudioContext {
 
 /** The page's one player, built on first use. */
 export function audioPlayer(): Promise<Player> {
-  engine ??= Player.create(unlockAudio());
+  engine ??= Player.create(unlockAudio()).then((player) => {
+    player.audioDelayMs = storedAudioDelay();
+    return player;
+  });
   return engine;
+}
+
+const AUDIO_DELAY_KEY = 'encore:audio-delay-ms';
+/** The Audio delay slider's range, in ms: AirPlay buffers about 2 s. */
+export const audioDelayRange = { min: 0, max: 3000 };
+
+/** This device's audio delay (`Player.audioDelayMs`), 0 until set or when unreadable. */
+export function storedAudioDelay(): number {
+  try {
+    const ms = Number(localStorage.getItem(AUDIO_DELAY_KEY));
+    return Number.isFinite(ms) ? Math.min(audioDelayRange.max, Math.max(0, ms)) : 0;
+  } catch {
+    return 0; // storage blocked
+  }
+}
+
+/** Sets this device's audio delay, for the playing song and every later one. */
+export async function setAudioDelay(ms: number): Promise<void> {
+  try {
+    localStorage.setItem(AUDIO_DELAY_KEY, String(ms));
+  } catch {
+    // storage blocked: the delay holds until the page reloads
+  }
+  if (engine) (await engine).audioDelayMs = ms;
+}
+
+/** What a song plays from: one track's URL, or a split song's stems and its base audio. */
+export type AudioSource = string | (StemUrls & { base: string });
+
+/**
+ * Where a queued song's audio comes from: a library song split into stems plays them (they add
+ * back up to the mix, so its base audio is only the fallback), any other song its one track.
+ */
+export function audioSource(item: QueueItem, song: Manifest | undefined): AudioSource {
+  const { hasThreeStems, hasTwoStems } = song?.capabilities ?? {};
+  if (!song || item.onlineCandidate || !(hasThreeStems || hasTwoStems)) return audioUrl(item);
+  const stem = (role: Stem) => `/api/v1/songs/${encodeURIComponent(song.id)}/stream/${role}`;
+  const urls: AudioSource = {
+    instrumental: stem('instrumental'),
+    lead: stem('lead'),
+    base: audioUrl(item),
+  };
+  if (hasThreeStems) urls.backing = stem('backing');
+  return urls;
+}
+
+/** Loads `source` into `player`; a split song whose stems fail to load plays its base audio. */
+export async function loadSource(
+  player: Pick<Player, 'load' | 'loadStems'>,
+  source: AudioSource,
+  signal: AbortSignal,
+): Promise<void> {
+  if (typeof source === 'string') return player.load(source, signal);
+  try {
+    await player.loadStems(source, signal);
+  } catch (cause) {
+    if (signal.aborted) throw cause;
+    console.warn('The stems did not load; playing the base audio instead.', cause);
+    await player.load(source.base, signal);
+  }
 }
 
 export type Playback = {
@@ -54,27 +120,38 @@ export type Playback = {
   playing: boolean;
   error: string | undefined;
   toggle: () => void;
+  /** The loaded song's stems and their levels, 0–1; empty for a one-track song. */
+  stems: Partial<Record<Stem, number>>;
+  /** Sets a stem's level; it carries over to the next stem songs. */
+  setStemGain: (stem: Stem, gain: number) => void;
+  /** Whether key and tempo work: false on a page that is not a secure context (plain HTTP). */
+  canShift: boolean;
 };
 
 /**
- * Loads and plays the audio at `url`, once per mount (key the component by song). `onEnded` runs
- * when the song finishes.
+ * Loads and plays `source` once per mount (key the component by song): `undefined` waits for it,
+ * and later changes are ignored, so a song split into stems while it plays keeps going. `onEnded`
+ * runs when the song finishes.
  */
-export function usePlayback(url: string, onEnded: () => void): Playback {
+export function usePlayback(source: AudioSource | undefined, onEnded: () => void): Playback {
   const [loaded, setLoaded] = useState<Player>();
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string>();
+  const [stems, setStems] = useState<Playback['stems']>({});
+  const [chosen, setChosen] = useState(source);
+  if (chosen === undefined && source !== undefined) setChosen(source);
   const ended = useRef(onEnded);
   useEffect(() => {
     ended.current = onEnded;
   });
 
   useEffect(() => {
+    if (chosen === undefined) return;
     const abort = new AbortController();
     void (async () => {
       try {
         const p = await audioPlayer();
-        await p.load(url, abort.signal);
+        await loadSource(p, chosen, abort.signal);
         if (abort.signal.aborted) return;
         p.onEnded = () => {
           setPlaying(false);
@@ -82,6 +159,7 @@ export function usePlayback(url: string, onEnded: () => void): Playback {
         };
         p.play();
         setLoaded(p);
+        setStems(p.stems);
         setPlaying(true);
       } catch (cause) {
         if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
@@ -91,7 +169,7 @@ export function usePlayback(url: string, onEnded: () => void): Playback {
       abort.abort();
       void engine?.then((p) => p.pause());
     };
-  }, [url]);
+  }, [chosen]);
 
   const toggle = () => {
     if (!loaded) return;
@@ -100,7 +178,15 @@ export function usePlayback(url: string, onEnded: () => void): Playback {
     else loaded.play();
     setPlaying(loaded.playing);
   };
-  return { player: loaded, playing, error, toggle };
+  const setStemGain = (stem: Stem, gain: number) => {
+    if (stems[stem] === undefined) return;
+    loaded?.setStemGain(stem, gain);
+    setStems({ ...stems, [stem]: gain });
+  };
+  // Until a song loads, go by the page: the worklet key and tempo need exists only in a secure
+  // context, so the controls never flicker on and off (undefined outside a browser).
+  const canShift = loaded?.canShift ?? globalThis.isSecureContext !== false;
+  return { player: loaded, playing, error, toggle, stems, setStemGain, canShift };
 }
 
 /** The player's song position in ms, updated every frame. */
@@ -182,6 +268,28 @@ export function timedLines(lyrics: Lyrics, durationMs: number): Line[] {
     at += (line.text.length / total) * durationMs;
     return { ...line, startMs, endMs: Math.round(at) };
   });
+}
+
+/** A break in the singing longer than this gets countdown dots before it ends (plan §12.2). */
+const COUNTDOWN_BREAK_MS = 6000;
+
+/**
+ * Countdown dots to show at `ms`: 3, 2 and 1 over the last three seconds before singing comes back
+ * after a long break (or a long intro), else 0 (plan §6.1).
+ * shortcut: breaks come from the gaps between lines; a document's `interludes` are not read.
+ */
+export function countdownDots(lines: Line[], ms: number): number {
+  let sungUntil = 0;
+  let next = Infinity;
+  for (const line of lines) {
+    const span = lineSpan(line);
+    if (!span) continue;
+    if (span[0] > ms) next = Math.min(next, span[0]);
+    else sungUntil = Math.max(sungUntil, span[1]);
+  }
+  const left = next - ms;
+  if (ms < sungUntil || next - sungUntil <= COUNTDOWN_BREAK_MS || left > 3000) return 0;
+  return Math.ceil(left / 1000);
 }
 
 /** Lines to show at `ms`: every line being sung (top lane first), then the next one to come. */

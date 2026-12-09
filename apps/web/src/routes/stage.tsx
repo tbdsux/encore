@@ -1,9 +1,9 @@
-import { DiscArt, LyricLine } from '@encore/ui';
+import { cn, DiscArt, LyricLine } from '@encore/ui';
 import { createFileRoute } from '@tanstack/react-router';
 
-import { Avatar } from '../components';
+import { Avatar, Countdown, useStageTheme } from '../components';
 import { coverUrl, guestById, host, lyrics, nowPlaying, queue } from '../mock';
-import { lineProgress, useSimulatedClock, visibleLines } from '../playback';
+import { countdownDots, lineProgress, useSimulatedClock, visibleLines } from '../playback';
 
 export const Route = createFileRoute('/stage')({ component: Stage });
 
@@ -16,6 +16,10 @@ function Stage() {
   const ms = useSimulatedClock(song.durationMs);
   const next = queue[0];
   const nextGuest = next && (guestById(next.guestId) ?? host);
+  // Classic: bold centred lyrics, nothing else. Modern: the record turns beside lyrics that blur
+  // all but the line being sung.
+  const [theme] = useStageTheme();
+  const classic = theme === 'classic';
 
   return (
     <div
@@ -29,22 +33,31 @@ function Stage() {
       />
       <div className="absolute inset-0 -z-10 bg-radial-[at_30%_50%] from-transparent to-surface-base/90" />
 
-      <DiscArt
-        label={`${song.title} by ${song.artist}`}
-        src={coverUrl(song)}
-        playing
-        className="absolute top-1/2 -left-[22vh] w-[78vh] -translate-y-1/2"
-      />
+      {!classic && (
+        <DiscArt
+          label={`${song.title} by ${song.artist}`}
+          src={coverUrl(song)}
+          playing
+          className="absolute top-1/2 -left-[22vh] w-[78vh] -translate-y-1/2"
+        />
+      )}
 
       <p className="absolute top-8 right-10 text-right">
         <span className="block font-display text-xl font-bold">{song.title}</span>
         <span className="text-md text-fg-secondary">{song.artist}</span>
       </p>
 
-      <div className="absolute inset-y-0 right-0 left-[calc(56vh+4vw)] flex flex-col justify-center gap-6 pr-[6vw]">
+      <div
+        className={cn(
+          'absolute inset-y-0 flex flex-col justify-center gap-6',
+          classic ? 'inset-x-[8vw] items-center' : 'right-0 left-[calc(56vh+4vw)] pr-[6vw]',
+        )}
+      >
+        <Countdown dots={countdownDots(lyrics.lines, ms)} className="text-2xl" />
         {visibleLines(lyrics.lines, ms).map(({ line, active }) => (
           <LyricLine
             key={line.id}
+            theme={classic ? 'classic' : 'modern'}
             text={line.text}
             singer={line.singer}
             active={active}

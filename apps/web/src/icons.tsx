@@ -74,3 +74,13 @@ export const FolderIcon = (p: IconProps) => (
     <path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z" />
   </Glyph>
 );
+export const DownloadIcon = (p: IconProps) => (
+  <Glyph {...p}>
+    <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />
+  </Glyph>
+);
+export const MoreIcon = (p: IconProps) => (
+  <Glyph {...p}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />
+  </Glyph>
+);

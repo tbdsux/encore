@@ -1,9 +1,22 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 
 import type { Lyrics } from '@encore/protocol';
+import { renderHook } from '@testing-library/react';
 
-import { lyrics } from './mock';
-import { lineProgress, syncVideo, tempoRange, timedLines, visibleLines } from './playback';
+import { host, lyrics, nowPlaying, toOnlineQueueItem, toQueueItem } from './mock';
+import {
+  audioSource,
+  countdownDots,
+  lineProgress,
+  loadSource,
+  setAudioDelay,
+  storedAudioDelay,
+  syncVideo,
+  tempoRange,
+  timedLines,
+  usePlayback,
+  visibleLines,
+} from './playback';
 
 const [first] = lyrics.lines;
 
@@ -48,6 +61,22 @@ describe('visibleLines', () => {
 
   test('previews the next line through an interlude', () => {
     expect(ids(10_000)).toEqual(['l3']);
+  });
+});
+
+describe('countdownDots', () => {
+  // The fixture's lines end at 6500 ms and start again at 14000 ms: a 7.5 s break.
+  test('counts down the last three seconds of a long break', () => {
+    expect(countdownDots(lyrics.lines, 10_900)).toBe(0);
+    expect(countdownDots(lyrics.lines, 11_000)).toBe(3);
+    expect(countdownDots(lyrics.lines, 12_500)).toBe(2);
+    expect(countdownDots(lyrics.lines, 13_999)).toBe(1);
+    expect(countdownDots(lyrics.lines, 14_000)).toBe(0);
+  });
+
+  test('stays dark through short breaks and the song’s short intro', () => {
+    expect(countdownDots(lyrics.lines, 500)).toBe(0); // the first line starts at 1 s
+    expect(countdownDots(lyrics.lines, 3000)).toBe(0); // still singing
   });
 });
 
@@ -104,4 +133,98 @@ describe('syncVideo', () => {
     expect(v.pause).toHaveBeenCalled();
     expect(v.currentTime).toBe(42);
   });
+});
+
+/** The fixture song, split into stems or not. */
+const split = (hasThreeStems: boolean, hasTwoStems: boolean) => ({
+  ...nowPlaying,
+  capabilities: { ...nowPlaying.capabilities, hasThreeStems, hasTwoStems },
+});
+/** The fixture song's stream URL for an asset. */
+const stream = (role: string) =>
+  `/api/v1/songs/${encodeURIComponent(nowPlaying.id)}/stream/${role}`;
+
+describe('audioSource', () => {
+  test('plays a library song split into three stems from them', () => {
+    const song = split(true, false);
+    expect(audioSource(toQueueItem(song, host), song)).toEqual({
+      instrumental: stream('instrumental'),
+      backing: stream('backing'),
+      lead: stream('lead'),
+      base: stream('base'),
+    });
+  });
+
+  test('leaves the backing vocals out of a two-stem song', () => {
+    const song = split(false, true);
+    expect(audioSource(toQueueItem(song, host), song)).toEqual({
+      instrumental: stream('instrumental'),
+      lead: stream('lead'),
+      base: stream('base'),
+    });
+  });
+
+  test('plays one track for unsplit, unloaded and online songs', () => {
+    const song = split(false, false);
+    expect(audioSource(toQueueItem(song, host), song)).toBe(stream('base'));
+    expect(audioSource(toQueueItem(song, host), undefined)).toBe(stream('base'));
+    const online = toOnlineQueueItem({ id: 'abc', url: 'https://example.com', title: 'T' }, host);
+    expect(audioSource(online, split(true, false))).toBe('/api/v1/live/proxy/abc');
+  });
+});
+
+/** A player whose stems never load. */
+const fakePlayer = () => ({
+  load: mock((_url: string, _signal?: AbortSignal) => Promise.resolve()),
+  loadStems: mock(() => Promise.reject(new Error('404 Not Found'))),
+});
+
+describe('loadSource', () => {
+  const urls = { instrumental: 'i', lead: 'l', base: 'b' };
+
+  test('plays the base audio when the stems fail to load', async () => {
+    const player = fakePlayer();
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    const { signal } = new AbortController();
+    await loadSource(player, urls, signal);
+    expect(player.load).toHaveBeenCalledWith('b', signal);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  test('stops there when the load was aborted', async () => {
+    const player = fakePlayer();
+    const abort = new AbortController();
+    abort.abort();
+    await expect(loadSource(player, urls, abort.signal)).rejects.toThrow('404 Not Found');
+    expect(player.load).not.toHaveBeenCalled();
+  });
+});
+
+/** Whether key and tempo show as working before any song loads. */
+const canShiftUnloaded = () =>
+  renderHook(() => usePlayback(undefined, () => {})).result.current.canShift;
+
+test('key and tempo are off before a song loads on an insecure page, so they never flicker on', () => {
+  expect(canShiftUnloaded()).toBe(true); // no secure-context flag: not a browser
+  Object.defineProperty(globalThis, 'isSecureContext', { value: false, configurable: true });
+  try {
+    expect(canShiftUnloaded()).toBe(false); // plain HTTP: the player has no worklet for them
+  } finally {
+    delete (globalThis as { isSecureContext?: boolean }).isSecureContext;
+  }
+});
+
+test('the audio delay is 0 until set on this device, and stays within its range', async () => {
+  expect(storedAudioDelay()).toBe(0);
+  await setAudioDelay(250);
+  expect(storedAudioDelay()).toBe(250);
+  for (const [stored, ms] of [
+    ['soon', 0],
+    ['-40', 0],
+    ['99999', 3000],
+  ] as const) {
+    localStorage.setItem('encore:audio-delay-ms', stored);
+    expect(storedAudioDelay()).toBe(ms);
+  }
 });
