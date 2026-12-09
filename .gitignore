@@ -41,6 +41,9 @@ coverage/
 *.out
 apps/server/bin/
 apps/server/data/
+# What `go build ./...` writes in a module with one main package
+apps/server/server
+apps/desktop/desktop
 # Web build copied in for go:embed; .gitkeep keeps the directory compiling without one
 apps/server/web/*
 apps/desktop/web/*
