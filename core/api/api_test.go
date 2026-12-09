@@ -5,11 +5,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/encore-karaoke/encore/core/ai"
+	"github.com/encore-karaoke/encore/core/index"
+	"github.com/encore-karaoke/encore/core/sources"
 )
 
 var web = fstest.MapFS{
@@ -43,6 +48,88 @@ func TestSystemInfo(t *testing.T) {
 			t.Errorf("capabilities.%s = %v, want false", key, caps[key])
 		}
 	}
+	if worker, _ := body["aiWorker"].(map[string]any); worker["state"] != ai.StateOff || body["musicFolder"] != false || body["ytDlpVersion"] != nil {
+		t.Errorf("without tools: aiWorker %v, musicFolder %v, ytDlpVersion %v", body["aiWorker"], body["musicFolder"], body["ytDlpVersion"])
+	}
+}
+
+func TestSystemInfoWithTools(t *testing.T) {
+	fakeYtDlp(t)
+	online := sources.NewYtDlp(t.TempDir())
+	runner := ai.NewRunner(nil, []string{"ai-separator"})
+	rec := get(t, New(Options{Online: online, Songs: testDB(t), Library: t.TempDir, AI: runner}), "/api/v1/system/info")
+	var info SystemInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+		t.Fatal(err)
+	}
+	worker := runner.Status()
+	if !info.Capabilities.YtDlpAvailable || info.YtDlpVersion != "2026.11.01" || !info.MusicFolder ||
+		info.AIWorker == nil || *info.AIWorker != worker || info.Capabilities.AIWorkerOnline != (worker.State == ai.StateReady) {
+		t.Errorf("system info = %+v, worker %+v", info, info.AIWorker)
+	}
+}
+
+func TestSystemInfoWorkerAndFolder(t *testing.T) {
+	db := testDB(t)
+	file := filepath.Join(t.TempDir(), "song.mp3")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// An empty mount point of a drive the index holds songs from is not the music folder.
+	unmounted := t.TempDir()
+	if err := index.PutSong(t.Context(), db, index.Song{ID: "01JF8Z5Q4N2V7XK3M9T6R8W0YD", Path: filepath.Join(unmounted, "Song.mp3"), Title: "Song", Manifest: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		worker         ai.Status
+		dir            string
+		online, folder bool
+	}{
+		{ai.Status{State: ai.StateChecking}, "", false, false},
+		{ai.Status{State: ai.StateBroken, Error: "The worker could not start."}, file, false, false},
+		{ai.Status{State: ai.StateBroken}, filepath.Join(t.TempDir(), "unplugged"), false, false},
+		{ai.Status{State: ai.StateBroken}, unmounted, false, false},
+		{ai.Status{State: ai.StateReady, Device: "mps", ModelsMissing: true}, t.TempDir(), true, true},
+		{ai.Status{State: ai.StateReady}, filepath.Dir(file), true, true},
+	} {
+		info := systemInfo(t.Context(), Options{Songs: db, Library: func() string { return tc.dir }}, tc.worker)
+		if *info.AIWorker != tc.worker || info.Capabilities.AIWorkerOnline != tc.online || info.MusicFolder != tc.folder {
+			t.Errorf("systemInfo(%+v, %q) = %+v, worker %+v", tc.worker, tc.dir, info, info.AIWorker)
+		}
+	}
+	if info := systemInfo(t.Context(), Options{Library: t.TempDir}, ai.Status{}); info.MusicFolder {
+		t.Error("a music folder without a library index can't be saved into")
+	}
+}
+
+// fakeYtDlp puts a stand-in yt-dlp alone on PATH: it knows --version and --dump-json, finds
+// Quorple's Zib Zab (fakeLRCLIB's record) for every search, and writes a download (-x for audio,
+// else video) where -o says.
+func fakeYtDlp(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+--version) echo 2026.11.01; exit ;;
+--dump-json) echo '{"title":"Band - Song (Official Video)","channel":"BandVEVO","duration":12}'; exit ;;
+--flat-playlist) echo '{"entries":[{"id":"AAAAAAAAAAA","title":"Zib Zab","channel":"Quorple - Topic","duration":200},
+	{"id":"BBBBBBBBBBB","title":"Quorple - Zib Zab (Official Video)","channel":"Quorple","duration":201},
+	{"id":"CCCCCCCCCCC","title":"Zib Zab (Karaoke Version)","channel":"Sing King","duration":200}]}'; exit ;;
+esac
+ext=mp4
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-x) ext=m4a ;;
+	-o) out=$2 ;;
+	esac
+	shift
+done
+echo media > "${out%.%(ext)s}.$ext"
+`
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0o700); err != nil { //nolint:gosec // a test stand-in for yt-dlp
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
 }
 
 func TestSPA(t *testing.T) {

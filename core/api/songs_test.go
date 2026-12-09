@@ -25,11 +25,18 @@ func TestSongs(t *testing.T) {
 	if err := os.WriteFile(audio, []byte("0123456789"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Toto - Africa.lrc"), []byte("[00:01.00]I hear the drums"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Toto - Africa.lrc"), []byte("[00:01.00]Tin roofs hum"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"id":"africa","title":"Africa","artist":"Toto","durationMs":295000}`
 	if err := index.PutSong(ctx, db, index.Song{ID: "africa", Path: audio, Title: "Africa", Artist: "Toto", Manifest: []byte(manifest)}); err != nil {
+		t.Fatal(err)
+	}
+	cdgManifest := `{"id":"cdg","title":"Karaoke","artist":"Toto","durationMs":1000,"assets":{"video":{"path":"Karaoke.cdg","mimeType":"application/x-cdg"}}}`
+	if err := index.PutSong(ctx, db, index.Song{ID: "cdg", Path: filepath.Join(dir, "Karaoke.mp3"), Title: "Karaoke", Artist: "Toto", Manifest: []byte(cdgManifest)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Karaoke.cdg"), []byte("graphics"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := index.PutSong(ctx, db, index.Song{ID: "rosanna", Path: filepath.Join(dir, "Rosanna.mp3"), Title: "Rosanna", Artist: "Toto", Manifest: []byte(`{"title":"Rosanna","artist":"Toto","durationMs":330000}`)}); err != nil {
@@ -80,7 +87,7 @@ func TestSongs(t *testing.T) {
 
 	t.Run("lyrics", func(t *testing.T) {
 		for path, want := range map[string]string{
-			"/api/v1/songs/africa/lyrics":                                   `"text":"I hear the drums"`,   // .lrc beside the file
+			"/api/v1/songs/africa/lyrics":                                   `"text":"Tin roofs hum"`,      // .lrc beside the file
 			"/api/v1/songs/rosanna/lyrics":                                  `"text":"found"`,              // LRCLIB by title and artist
 			"/api/v1/lyrics/search?q=Toto+-+Hold+the+Line+(Official+Video)": `"text":"found"`,              // cleaned video title
 			"/api/v1/songs/tagged/lyrics":                                   `"timingGranularity":"plain"`, // embedded tag, unsynced
@@ -142,6 +149,9 @@ func TestSongs(t *testing.T) {
 			if rec := get(t, h, "/api/v1/songs/africa/stream/"+asset); rec.Code != http.StatusNotFound {
 				t.Errorf("missing %s = %d", asset, rec.Code)
 			}
+		}
+		if rec := get(t, h, "/api/v1/songs/cdg/stream/video"); rec.Body.String() != "graphics" || rec.Header().Get("Content-Type") != "application/x-cdg" {
+			t.Errorf("CD+G graphics = %d %q %q", rec.Code, rec.Body, rec.Header().Get("Content-Type"))
 		}
 	})
 

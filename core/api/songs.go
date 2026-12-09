@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -9,14 +10,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
 	"github.com/encore-karaoke/encore/core/sources"
 )
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // maxLyricOffsetMs bounds a lyric nudge: a different intro moves lyrics by seconds, not minutes.
 const maxLyricOffsetMs = 60_000
@@ -36,24 +41,32 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 
 		if q.Get("scope") == "online" {
 			text := strings.TrimSpace(q.Get("q"))
-			if opts.Online == nil {
-				problem(w, http.StatusServiceUnavailable, "Online search needs yt-dlp installed on the server.")
+			if !opts.Online.Available() {
+				problem(w, http.StatusServiceUnavailable, "Online search needs yt-dlp: install it with `brew install yt-dlp`.")
 				return
 			}
 			if text == "" {
 				problem(w, http.StatusBadRequest, "q is required for online search.")
 				return
 			}
-			if q.Get("onlineMode") != "original" {
+			karaoke := q.Get("onlineMode") != "original"
+			if karaoke {
 				text += " karaoke"
 			}
-			if results.Online, err = opts.Online.Search(r.Context(), text, min(limit, 20)); err != nil {
+			found, err := opts.Online.Search(r.Context(), text, min(limit, 20))
+			if err != nil {
 				slog.Warn("online search", "err", err)
 				problem(w, http.StatusBadGateway, "Online search failed.")
 				return
 			}
+			for _, c := range found { // copies: the search cache keeps its own
+				c.KaraokeVideo = karaoke
+				results.Online = append(results.Online, c)
+			}
 		} else if opts.Songs != nil {
-			manifests, err := index.SearchSongs(r.Context(), opts.Songs, q.Get("q"), index.Filter{}, limit)
+			duet, _ := strconv.ParseBool(q.Get("duet"))
+			filter := index.Filter{Genre: q.Get("genre"), Decade: q.Get("decade"), Duet: duet}
+			manifests, err := index.SearchSongs(r.Context(), opts.Songs, q.Get("q"), filter, limit)
 			if err != nil {
 				serverError(w, err)
 				return
@@ -101,24 +114,15 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 	})
 
 	mux.HandleFunc("PATCH /api/v1/songs/{id}/offset", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			LyricOffsetMs *int64 `json:"lyricOffsetMs"`
-		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil || body.LyricOffsetMs == nil {
-			problem(w, http.StatusBadRequest, "Send {\"lyricOffsetMs\": <integer>}.")
-			return
-		}
-		if ms := *body.LyricOffsetMs; ms < -maxLyricOffsetMs || ms > maxLyricOffsetMs {
-			problem(w, http.StatusBadRequest, "lyricOffsetMs must be within a minute either way.")
+		offset, ok := readOffset(w, r, false)
+		if !ok {
 			return
 		}
 		if opts.Songs == nil {
 			problem(w, http.StatusNotFound, "This server has no music library.")
 			return
 		}
-		manifest, err := index.SetLyricOffset(r.Context(), opts.Songs, r.PathValue("id"), *body.LyricOffsetMs)
+		manifest, err := library.SetLyricOffset(r.Context(), opts.Songs, r.PathValue("id"), *offset)
 		if errors.Is(err, sql.ErrNoRows) {
 			problem(w, http.StatusNotFound, "No such song.")
 			return
@@ -132,39 +136,34 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 	})
 
 	mux.HandleFunc("GET /api/v1/songs/{id}/stream/{asset}", func(w http.ResponseWriter, r *http.Request) {
-		asset := r.PathValue("asset")
-		if asset != "base" && asset != "video" {
-			problem(w, http.StatusNotFound, "Library songs have only base audio and, for videos, the video.")
-			return
-		}
 		s, ok := song(w, r, opts)
 		if !ok {
 			return
 		}
+		var m library.Manifest
+		if err := json.Unmarshal(s.Manifest, &m); err != nil {
+			serverError(w, err)
+			return
+		}
+		asset := r.PathValue("asset")
+		if library.IsBundle(s.Path) {
+			streamBundle(w, r, opts, s.Path, m, asset)
+			return
+		}
 		mime, video, _ := library.MediaType(s.Path)
+		graphics, cdg := m.Assets["video"]
+		cdg = cdg && graphics.MimeType == library.CDGType
 		switch {
+		case asset != "base" && asset != "video":
+			problem(w, http.StatusNotFound, "Songs from loose files have only base audio and, for videos, the video.")
+		case asset == "video" && cdg: // beside the audio, named by the scan
+			serveFile(w, r, filepath.Join(filepath.Dir(s.Path), graphics.Path), graphics.MimeType)
 		case asset == "video" && !video:
 			problem(w, http.StatusNotFound, "This song has no video.")
 		case asset == "video" || !video:
 			serveFile(w, r, s.Path, mime)
 		default: // the audio of a video song
-			var m library.Manifest
-			if err := json.Unmarshal(s.Manifest, &m); err != nil {
-				serverError(w, err)
-				return
-			}
-			if opts.CacheDir == "" {
-				problem(w, http.StatusNotFound, "This server keeps no audio for video songs.")
-				return
-			}
-			// Named by content hash: an edited video gets fresh audio.
-			dst := filepath.Join(opts.CacheDir, m.Assets["video"].SHA256+".m4a")
-			if err := library.ExtractAudio(r.Context(), s.Path, dst); err != nil {
-				slog.Warn("extract audio", "path", s.Path, "err", err)
-				problem(w, http.StatusBadGateway, "Could not take the audio out of this video.")
-				return
-			}
-			serveFile(w, r, dst, "audio/mp4")
+			streamVideoAudio(w, r, opts, s.Path, m.Assets["video"].SHA256)
 		}
 	})
 
@@ -180,22 +179,91 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 
 	mux.HandleFunc("GET /api/v1/live/proxy/{streamToken}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("streamToken")
-		if opts.Online == nil {
-			problem(w, http.StatusServiceUnavailable, "Online playback needs yt-dlp installed on the server.")
+		if !opts.Online.Available() {
+			problem(w, http.StatusServiceUnavailable, "Online playback needs yt-dlp: install it with `brew install yt-dlp`.")
 			return
 		}
 		if !sources.ValidID(id) {
 			problem(w, http.StatusNotFound, "Unknown stream.")
 			return
 		}
-		path, err := opts.Online.Audio(r.Context(), id)
-		if err != nil {
-			slog.Warn("online audio", "id", id, "err", err)
-			problem(w, http.StatusBadGateway, "Could not fetch this track's audio.")
+		asset, role, fetch, mime := "base", "baseAudio", opts.Online.Audio, "audio/mp4"
+		if r.URL.Query().Get("asset") == "video" {
+			asset, role, fetch, mime = "video", "video", opts.Online.Video, "video/mp4"
+		}
+		// A track saved meanwhile plays on from its bundle: saving forgot the cached copy.
+		if s, m, ok := savedUpload(r.Context(), opts, id); ok && m.Assets[role].Path != "" {
+			streamBundle(w, r, opts, s.Path, m, asset)
 			return
 		}
-		serveFile(w, r, path, "audio/mp4")
+		path, err := fetch(r.Context(), id)
+		if err != nil {
+			slog.Warn("online media", "id", id, "err", err)
+			problem(w, http.StatusBadGateway, "Could not fetch this track's media.")
+			return
+		}
+		serveFile(w, r, path, mime)
 	})
+}
+
+// savedUpload returns the bundle an online upload was saved as, if any.
+func savedUpload(ctx context.Context, opts Options, id string) (index.Song, library.Manifest, bool) {
+	var m library.Manifest
+	if opts.Songs == nil {
+		return index.Song{}, m, false
+	}
+	songID, err := index.SongBySource(ctx, opts.Songs, sources.WatchURL(id))
+	if err != nil {
+		return index.Song{}, m, false
+	}
+	s, err := index.GetSong(ctx, opts.Songs, songID)
+	return s, m, err == nil && library.IsBundle(s.Path) && json.Unmarshal(s.Manifest, &m) == nil
+}
+
+// streamBundle serves one asset of a .ksong bundle; "base" is its baseAudio, or the audio of its
+// video when it has none.
+func streamBundle(w http.ResponseWriter, r *http.Request, opts Options, bundle string, m library.Manifest, asset string) {
+	role := asset
+	if asset == "base" {
+		role = "baseAudio"
+	}
+	a, ok := m.Assets[role]
+	if !ok {
+		// The hash names the cached audio: it must be one, not a path.
+		if v, isVideo := m.Assets["video"]; asset == "base" && isVideo && filepath.IsLocal(v.Path) && sha256Hex.MatchString(v.SHA256) {
+			if info, err := os.Stat(bundle); err == nil && info.IsDir() { // ffmpeg reads files, not zip entries
+				streamVideoAudio(w, r, opts, filepath.Join(bundle, v.Path), v.SHA256)
+				return
+			}
+		}
+		problem(w, http.StatusNotFound, "This song has no "+asset+".")
+		return
+	}
+	f, err := library.OpenAsset(bundle, a.Path)
+	if err != nil {
+		slog.Warn("bundle asset", "bundle", bundle, "path", a.Path, "err", err)
+		problem(w, http.StatusNotFound, "This song's "+asset+" is missing from its bundle.")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("Content-Type", a.MimeType)
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// streamVideoAudio serves the audio track of a video file, taken out on first use.
+func streamVideoAudio(w http.ResponseWriter, r *http.Request, opts Options, video, sha256 string) {
+	if opts.CacheDir == "" {
+		problem(w, http.StatusNotFound, "This server keeps no audio for video songs.")
+		return
+	}
+	// Named by content hash: an edited video gets fresh audio.
+	dst := filepath.Join(opts.CacheDir, sha256+".m4a")
+	if err := library.ExtractAudio(r.Context(), video, dst); err != nil {
+		slog.Warn("extract audio", "path", video, "err", err)
+		problem(w, http.StatusBadGateway, "Could not take the audio out of this video.")
+		return
+	}
+	serveFile(w, r, dst, "audio/mp4")
 }
 
 // song looks up the {id} path value; when it answers false it has written the error.
@@ -216,34 +284,45 @@ func song(w http.ResponseWriter, r *http.Request, opts Options) (index.Song, boo
 	return s, true
 }
 
-// findLyrics answers with LRCLIB's lyrics for a song, kept in the index so each song is looked
-// up once (and the lyrics work offline afterwards).
+// errNoAnswer marks lookups that failed at LRCLIB rather than in the index.
+var errNoAnswer = errors.New("LRCLIB did not answer")
+
+// lookupLyrics returns LRCLIB's lyrics for a song, "" when it has none. Answers are kept in the
+// index so each song is looked up once (and its lyrics work offline afterwards).
+func lookupLyrics(ctx context.Context, opts Options, title, artist string, durationMs int64) (string, error) {
+	key := fmt.Sprint(title, "\x00", artist, "\x00", durationMs)
+	if opts.Songs != nil {
+		if text, cached, err := index.CachedLyrics(ctx, opts.Songs, key); err != nil || cached {
+			return text, err
+		}
+	}
+	text, err := opts.Lyrics.Find(ctx, title, artist, durationMs)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errNoAnswer, err)
+	}
+	if opts.Songs != nil {
+		if err := index.CacheLyrics(ctx, opts.Songs, key, text); err != nil {
+			slog.Warn("lyrics cache", "err", err)
+		}
+	}
+	return text, nil
+}
+
+// findLyrics answers with LRCLIB's lyrics for a song.
 func findLyrics(w http.ResponseWriter, r *http.Request, opts Options, title, artist string, durationMs int64) {
 	if opts.Lyrics == nil {
 		problem(w, http.StatusNotFound, "No synced lyrics for this song.")
 		return
 	}
-	key := fmt.Sprint(title, "\x00", artist, "\x00", durationMs)
-	text, cached := "", false
-	if opts.Songs != nil {
-		var err error
-		if text, cached, err = index.CachedLyrics(r.Context(), opts.Songs, key); err != nil {
-			serverError(w, err)
-			return
-		}
+	text, err := lookupLyrics(r.Context(), opts, title, artist, durationMs)
+	if errors.Is(err, errNoAnswer) {
+		slog.Warn("lrclib", "title", title, "err", err)
+		problem(w, http.StatusBadGateway, "LRCLIB did not answer.")
+		return
 	}
-	if !cached {
-		var err error
-		if text, err = opts.Lyrics.Find(r.Context(), title, artist, durationMs); err != nil {
-			slog.Warn("lrclib", "title", title, "err", err)
-			problem(w, http.StatusBadGateway, "LRCLIB did not answer.")
-			return
-		}
-		if opts.Songs != nil {
-			if err := index.CacheLyrics(r.Context(), opts.Songs, key, text); err != nil {
-				slog.Warn("lyrics cache", "err", err)
-			}
-		}
+	if err != nil {
+		serverError(w, err)
+		return
 	}
 	doc := lyrics.Parse(text, durationMs)
 	if doc == nil {
