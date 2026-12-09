@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -166,6 +167,108 @@ func catalogRoutes(mux *http.ServeMux, opts Options) {
 		}
 	})
 
+	// titled serves a request that gives one of the user's packs a title, {"title": ...}, and
+	// answers it with status.
+	titled := func(status int, give func(c *catalog.Catalog, r *http.Request, title string) (catalog.Pack, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Title string `json:"title"`
+			}
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			dec.DisallowUnknownFields()
+			err := dec.Decode(&body)
+			title, ok := catalog.PackTitle(body.Title)
+			if err != nil || !ok {
+				problem(w, http.StatusBadRequest, `Send {"title": <1 to 60 characters>}.`)
+				return
+			}
+			if opts.Catalog == nil {
+				problem(w, http.StatusServiceUnavailable, "This server has no catalog.")
+				return
+			}
+			p, err := give(opts.Catalog, r, title)
+			if !packProblem(w, err) {
+				writeJSON(w, status, "application/json", p)
+			}
+		}
+	}
+	mux.HandleFunc("POST /api/v1/catalog/packs", titled(http.StatusCreated, func(c *catalog.Catalog, r *http.Request, title string) (catalog.Pack, error) {
+		return c.CreatePack(r.Context(), title)
+	}))
+	mux.HandleFunc("PATCH /api/v1/catalog/packs/{pack}", titled(http.StatusOK, func(c *catalog.Catalog, r *http.Request, title string) (catalog.Pack, error) {
+		return c.RenamePack(r.Context(), r.PathValue("pack"), title)
+	}))
+
+	mux.HandleFunc("POST /api/v1/catalog/packs/import", func(w http.ResponseWriter, r *http.Request) {
+		file, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPackFile))
+		var tooBig *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooBig):
+			problem(w, http.StatusRequestEntityTooLarge, "A pack file can be at most 1 MB.")
+			return
+		case err != nil:
+			problem(w, http.StatusBadRequest, "Could not read the pack file.")
+			return
+		case opts.Catalog == nil:
+			problem(w, http.StatusServiceUnavailable, "This server has no catalog.")
+			return
+		}
+		p, err := opts.Catalog.ImportPack(r.Context(), file)
+		if !packProblem(w, err) {
+			writeJSON(w, http.StatusCreated, "application/json", p)
+		}
+	})
+
+	mux.HandleFunc("GET /api/v1/catalog/packs/{pack}/export", func(w http.ResponseWriter, r *http.Request) {
+		var doc catalog.PackFile
+		err := catalog.ErrNotFound
+		if opts.Catalog != nil {
+			doc, err = opts.Catalog.ExportPack(r.Context(), r.PathValue("pack"))
+		}
+		if packProblem(w, err) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": doc.ID + ".json"}))
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ") // a file people read and edit
+		_ = enc.Encode(doc)
+	})
+
+	// userPack serves a change to a song of one of the user's packs: 204 once done, 404 for another
+	// pack or an unknown entry. Songs can be taken out of pack mine too, put only in packs they made.
+	userPack := func(change func(c *catalog.Catalog, r *http.Request) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			err := catalog.ErrNotFound
+			if opts.Catalog != nil {
+				err = change(opts.Catalog, r)
+			}
+			switch {
+			case errors.Is(err, catalog.ErrNotFound):
+				problem(w, http.StatusNotFound, "No pack you made has this id, or no catalog song has this id.")
+			case err != nil:
+				serverError(w, err)
+			default:
+				w.WriteHeader(http.StatusNoContent)
+			}
+		}
+	}
+	mux.HandleFunc("DELETE /api/v1/catalog/packs/{pack}", func(w http.ResponseWriter, r *http.Request) {
+		err := catalog.ErrNotFound
+		if opts.Catalog != nil {
+			err = opts.Catalog.DeletePack(r.Context(), r.PathValue("pack"))
+		}
+		if !packProblem(w, err) {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	mux.HandleFunc("PUT /api/v1/catalog/packs/{pack}/entries/{id}", userPack(func(c *catalog.Catalog, r *http.Request) error {
+		return c.AddToPack(r.Context(), r.PathValue("pack"), r.PathValue("id"))
+	}))
+	mux.HandleFunc("DELETE /api/v1/catalog/packs/{pack}/entries/{id}", userPack(func(c *catalog.Catalog, r *http.Request) error {
+		return c.RemoveFromPack(r.Context(), r.PathValue("pack"), r.PathValue("id"))
+	}))
+
 	mux.HandleFunc("POST /api/v1/catalog/packs/{pack}/fetch", func(w http.ResponseWriter, r *http.Request) {
 		var jobs []index.Job
 		err := catalog.ErrNotFound
@@ -199,6 +302,28 @@ func packEntries(ctx context.Context, c *catalog.Catalog, pack string) ([]string
 		ids = append(ids, e.ID)
 	}
 	return ids, err
+}
+
+// maxPackFile is the largest pack file an import takes: 1 MB, some thousands of songs.
+const maxPackFile = 1 << 20
+
+// packProblem answers a change to one of the user's packs that failed, and reports whether one
+// did.
+func packProblem(w http.ResponseWriter, err error) bool {
+	var bad catalog.BadPack
+	switch {
+	case err == nil:
+		return false
+	case errors.As(err, &bad):
+		problem(w, http.StatusBadRequest, string(bad))
+	case errors.Is(err, catalog.ErrNotFound):
+		problem(w, http.StatusNotFound, "No pack of yours has this id.")
+	case errors.Is(err, catalog.ErrExists):
+		problem(w, http.StatusConflict, "You already have a pack with this title.")
+	default:
+		serverError(w, err)
+	}
+	return true
 }
 
 // fetchProblem answers a catalog fetch that could not be queued, and reports whether there was

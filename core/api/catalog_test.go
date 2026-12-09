@@ -272,3 +272,136 @@ func TestCatalogEntries(t *testing.T) {
 		t.Errorf("picked upload's fetch = %+v, %v, %v; want queued at the front", j, ok, err)
 	}
 }
+
+func TestUserPacks(t *testing.T) {
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	c := catalog.New(db, nil, nil, nil, nil)
+	if err := c.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Songs: db, Catalog: c})
+
+	for _, body := range []string{``, `{}`, `{"title": "  "}`, `{"title": "` + strings.Repeat("x", 61) + `"}`, `{"title": "a", "more": 1}`} {
+		if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("POST /catalog/packs %s = %d, want 400", body, rec.Code)
+		}
+	}
+	var p catalog.Pack
+	if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs", `{"title": " Party "}`); rec.Code != http.StatusCreated ||
+		json.Unmarshal(rec.Body.Bytes(), &p) != nil || p.Title != "Party" || !p.User || p.Count != 0 {
+		t.Fatalf("POST /catalog/packs = %d %s", rec.Code, rec.Body)
+	}
+	if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs", `{"title": "party"}`); rec.Code != http.StatusConflict {
+		t.Errorf("POST /catalog/packs again = %d, want 409", rec.Code)
+	}
+	entry := "/api/v1/catalog/packs/" + p.ID + "/entries/queen-bohemian-rhapsody"
+	for _, req := range [][2]string{
+		{http.MethodPut, "/api/v1/catalog/packs/classics/entries/queen-bohemian-rhapsody"},
+		{http.MethodPut, "/api/v1/catalog/packs/" + p.ID + "/entries/nope"},
+		{http.MethodDelete, "/api/v1/catalog/packs/nope/entries/queen-bohemian-rhapsody"},
+		{http.MethodDelete, "/api/v1/catalog/packs/classics"},
+	} {
+		if rec := send(t, h, req[0], req[1], ""); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want 404", req[0], req[1], rec.Code)
+		}
+	}
+	if rec := send(t, h, http.MethodPut, entry, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("PUT %s = %d %s", entry, rec.Code, rec.Body)
+	}
+	var list struct {
+		Entries []catalog.Entry `json:"entries"`
+	}
+	if rec := get(t, h, "/api/v1/catalog?pack="+p.ID); json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Entries) != 1 {
+		t.Errorf("GET the pack = %s, want Bohemian Rhapsody", rec.Body)
+	}
+	if rec := get(t, h, "/api/v1/catalog/packs"); !strings.Contains(rec.Body.String(), `"title":"Party","description":"A pack you made.","count":1,"user":true`) {
+		t.Errorf("GET /catalog/packs = %s, want Party with 1 song", rec.Body)
+	}
+	if rec := send(t, h, http.MethodDelete, entry, ""); rec.Code != http.StatusNoContent {
+		t.Errorf("DELETE %s = %d", entry, rec.Code)
+	}
+	if rec := send(t, h, http.MethodDelete, "/api/v1/catalog/packs/"+p.ID, ""); rec.Code != http.StatusNoContent {
+		t.Errorf("DELETE the pack = %d", rec.Code)
+	}
+	if rec := get(t, h, "/api/v1/catalog/packs"); strings.Contains(rec.Body.String(), "Party") {
+		t.Errorf("GET /catalog/packs after DELETE = %s", rec.Body)
+	}
+}
+
+func TestPackFiles(t *testing.T) {
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	c := catalog.New(db, nil, nil, nil, nil)
+	if err := c.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Options{Songs: db, Catalog: c})
+
+	file := `{"id": "x", "title": "Party", "description": "Any.", "songs": [
+		{"title": "Bohemian Rhapsody", "artist": "Queen", "year": 1975, "genres": ["Rock"], "language": "en", "duet": false},
+		{"title": "Paper Moons", "artist": "Invented Band", "genres": [], "duet": false}]}`
+	var p catalog.Pack
+	if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs/import", file); rec.Code != http.StatusCreated ||
+		json.Unmarshal(rec.Body.Bytes(), &p) != nil || p.Title != "Party" || p.Count != 2 || !p.User {
+		t.Fatalf("POST import = %d %s", rec.Code, rec.Body)
+	}
+	for body, want := range map[string]int{
+		file: http.StatusConflict,
+		`{"title": "Bad", "songs": [{"title": "T", "artist": "A", "year": 1850, "genres": [], "duet": false}]}`: http.StatusBadRequest,
+		`{"title": "Big", "songs": [], "pad": "` + strings.Repeat("x", 1<<20) + `"}`:                            http.StatusRequestEntityTooLarge,
+	} {
+		if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs/import", body); rec.Code != want {
+			t.Errorf("POST import %.40s = %d %s, want %d", body, rec.Code, rec.Body, want)
+		}
+	}
+	if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs/import", `{"title": "Bad", "songs": []}`); !strings.Contains(rec.Body.String(), "The pack has no songs.") {
+		t.Errorf("POST import of a bad file = %s, want why", rec.Body)
+	}
+
+	path := "/api/v1/catalog/packs/" + p.ID
+	for body, want := range map[string]int{`{"title": "Friday"}`: http.StatusOK, `{"title": ""}`: http.StatusBadRequest, `{}`: http.StatusBadRequest} {
+		if rec := send(t, h, http.MethodPatch, path, body); rec.Code != want {
+			t.Errorf("PATCH %s = %d %s, want %d", body, rec.Code, rec.Body, want)
+		}
+	}
+	if rec := send(t, h, http.MethodPost, "/api/v1/catalog/packs", `{"title": "Other"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /catalog/packs = %d", rec.Code)
+	}
+	for req, want := range map[[2]string]int{
+		{path, `{"title": "other"}`}:                         http.StatusConflict,
+		{"/api/v1/catalog/packs/classics", `{"title": "A"}`}: http.StatusNotFound,
+	} {
+		if rec := send(t, h, http.MethodPatch, req[0], req[1]); rec.Code != want {
+			t.Errorf("PATCH %s %s = %d, want %d", req[0], req[1], rec.Code, want)
+		}
+	}
+
+	rec := get(t, h, path+"/export")
+	var doc catalog.PackFile
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Disposition") != `attachment; filename=friday.json` ||
+		json.Unmarshal(rec.Body.Bytes(), &doc) != nil || doc.Title != "Friday" || len(doc.Songs) != 2 {
+		t.Errorf("GET export = %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	if rec := get(t, h, "/api/v1/catalog/packs/classics/export"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET export of a curated pack = %d, want 404", rec.Code)
+	}
+
+	if rec := send(t, h, http.MethodDelete, "/api/v1/catalog/packs/mine/entries/nope", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("DELETE an unknown song from mine = %d, want 404", rec.Code)
+	}
+	if rec := send(t, h, http.MethodDelete, "/api/v1/catalog/packs/mine/entries/queen-bohemian-rhapsody", ""); rec.Code != http.StatusNoContent {
+		t.Errorf("DELETE a song from mine = %d, want 204", rec.Code)
+	}
+	if rec := send(t, h, http.MethodPut, "/api/v1/catalog/packs/mine/entries/queen-bohemian-rhapsody", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("PUT a song in mine = %d, want 404", rec.Code)
+	}
+}

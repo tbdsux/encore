@@ -89,6 +89,7 @@ type Pack struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Count       int    `json:"count"`
+	User        bool   `json:"user,omitempty"` // made by the user (CreatePack): songs can be added and removed
 }
 
 // details are an entry's facts, as the catalog table's entry column holds them.
@@ -146,14 +147,18 @@ var packFiles embed.FS
 // packFile is one packs/*.json file.
 type packFile struct {
 	Pack
-	Songs []struct {
-		Title    string   `json:"title"`
-		Artist   string   `json:"artist"`
-		Year     int      `json:"year"`
-		Genres   []string `json:"genres"`
-		Language string   `json:"language"`
-		Duet     bool     `json:"duet"`
-	} `json:"songs"`
+	Songs []packSong `json:"songs"`
+}
+
+// packSong is a song of a pack file. Year and language are left out of files written when
+// unknown, as for songs added from LRCLIB.
+type packSong struct {
+	Title    string   `json:"title"`
+	Artist   string   `json:"artist"`
+	Year     int      `json:"year,omitempty"`
+	Genres   []string `json:"genres"`
+	Language string   `json:"language,omitempty"`
+	Duet     bool     `json:"duet"`
 }
 
 // readPacks parses the embedded packs, once.
@@ -178,10 +183,12 @@ var readPacks = sync.OnceValues(func() ([]packFile, error) {
 	return packs, nil
 })
 
-// Packs returns the curated packs, then the user's own (pack mine) once they added a song.
+// Packs returns the curated packs, then the user's own (pack mine) once they added a song, then
+// the packs the user made, oldest first.
 //
-//nolint:contextcheck // one quick count; a context parameter would change every caller
+//nolint:contextcheck // quick counts; a context parameter would change every caller
 func (c *Catalog) Packs() ([]Pack, error) {
+	ctx := context.Background()
 	files, err := readPacks()
 	packs := make([]Pack, len(files))
 	for i, f := range files {
@@ -189,14 +196,25 @@ func (c *Catalog) Packs() ([]Pack, error) {
 	}
 	mine := Pack{ID: minePack, Title: "My songs", Description: "Songs you added from LRCLIB."}
 	if err == nil {
-		err = c.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM catalog
+		err = c.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog
 			WHERE EXISTS (SELECT 1 FROM json_each(entry, '$.packs') WHERE value = ?)`, minePack).Scan(&mine.Count)
 	}
 	if mine.Count > 0 {
 		packs = append(packs, mine)
 	}
+	if err == nil {
+		err = c.each(ctx, `SELECT p.id, p.title, (SELECT COUNT(*) FROM catalog
+			WHERE EXISTS (SELECT 1 FROM json_each(entry, '$.packs') WHERE value = p.id)) FROM user_packs p ORDER BY p.rowid`, func(r []string) {
+			n, _ := strconv.Atoi(r[2])
+			packs = append(packs, Pack{ID: r[0], Title: r[1], Description: userPackDescription, Count: n, User: true})
+		})
+	}
 	return packs, err
 }
+
+// inUserPack is true of a pack id (json_each's value) that is the user's: pack mine or one they
+// made. Load keeps those packs of an entry; the curated ones it sets from the pack files.
+const inUserPack = `(value = 'mine' OR value IN (SELECT id FROM user_packs))`
 
 // Load writes the embedded packs into the catalog table, keeping song links and errors.
 func (c *Catalog) Load(ctx context.Context) error {
@@ -230,13 +248,20 @@ func (c *Catalog) Load(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// A song the user added that a pack now has keeps pack mine and the record they picked; an
-		// upload picked for the next fetch stays picked (json_patch drops a null videoId).
-		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog (id, title, artist, entry) VALUES (?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET title = excluded.title, artist = excluded.artist, entry = json_patch(CASE WHEN catalog.user
-				THEN json_set(json_insert(excluded.entry, '$.packs[#]', 'mine'), '$.lrclibId', json_extract(catalog.entry, '$.lrclibId'))
-				ELSE excluded.entry END, json_object('videoId', json_extract(catalog.entry, '$.videoId')))`,
-			id, r.title, r.artist, string(entry)); err != nil {
+		curated, err := json.Marshal(r.Packs)
+		if err != nil {
+			return err
+		}
+		// A song keeps the user's packs (mine, and those they made), a song the user added the
+		// record they picked, and an upload picked for the next fetch stays picked (json_patch
+		// drops a null lrclibId or videoId).
+		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog (id, title, artist, entry) VALUES (?1, ?2, ?3, ?4)
+			ON CONFLICT (id) DO UPDATE SET title = excluded.title, artist = excluded.artist, entry = json_patch(
+				json_set(excluded.entry, '$.packs', json((SELECT json_group_array(value) FROM (SELECT value FROM json_each(?5)
+					UNION ALL SELECT value FROM json_each(catalog.entry, '$.packs') WHERE `+inUserPack+`)))),
+				json_object('videoId', json_extract(catalog.entry, '$.videoId'),
+					'lrclibId', CASE WHEN catalog.user THEN json_extract(catalog.entry, '$.lrclibId') END))`,
+			id, r.title, r.artist, string(entry), string(curated)); err != nil {
 			return err
 		}
 	}
@@ -251,11 +276,12 @@ func (c *Catalog) Load(ctx context.Context) error {
 		WHERE json_extract(manifest, '$.source.type') = 'external_adapter' AND json_extract(manifest, '$.assets.video') IS NULL)`); err != nil {
 		return err
 	}
-	// Songs dropped from every pack go, unless they are in the library: those stay, in no pack.
-	// The user's own songs stay, in pack mine.
+	// Songs dropped from every curated pack go, unless they are in the library or in one of the
+	// user's packs (mine, or one they made): those stay, in the user's packs only.
 	for _, stmt := range []string{
-		`DELETE FROM catalog WHERE song_id = '' AND NOT user AND id NOT IN (SELECT value FROM json_each(?))`,
-		`UPDATE catalog SET entry = json_set(entry, '$.packs', json(CASE WHEN user THEN '["mine"]' ELSE '[]' END))
+		`DELETE FROM catalog WHERE song_id = '' AND id NOT IN (SELECT value FROM json_each(?))
+			AND NOT EXISTS (SELECT 1 FROM json_each(entry, '$.packs') WHERE ` + inUserPack + `)`,
+		`UPDATE catalog SET entry = json_set(entry, '$.packs', json((SELECT json_group_array(value) FROM json_each(entry, '$.packs') WHERE ` + inUserPack + `)))
 			WHERE id NOT IN (SELECT value FROM json_each(?))`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt, string(current)); err != nil {
@@ -704,8 +730,8 @@ func (c *Catalog) Cancel(jobID string) bool {
 	return true
 }
 
-// EnqueuePack queues the download of every song of a pack (the user's own, mine, too) that is not
-// in the library and not queued yet, and returns those jobs.
+// EnqueuePack queues the download of every song of a pack (the user's own too: mine and those
+// they made) that is not in the library and not queued yet, and returns those jobs.
 func (c *Catalog) EnqueuePack(ctx context.Context, pack string) ([]index.Job, error) {
 	packs, err := readPacks()
 	if err != nil {
@@ -716,14 +742,15 @@ func (c *Catalog) EnqueuePack(ctx context.Context, pack string) ([]index.Job, er
 		for _, s := range packs[i].Songs {
 			ids = append(ids, slug(s.Artist, s.Title))
 		}
-	} else if pack == minePack {
-		if err := c.each(ctx, `SELECT id FROM catalog WHERE EXISTS (SELECT 1 FROM json_each(entry, '$.packs') WHERE value = ?) ORDER BY rowid`,
-			func(r []string) { ids = append(ids, r[0]) }, minePack); err != nil {
-			return nil, err
-		}
+	} else if err := c.each(ctx, `SELECT id FROM catalog WHERE EXISTS (SELECT 1 FROM json_each(entry, '$.packs') WHERE value = ?) ORDER BY rowid`,
+		func(r []string) { ids = append(ids, r[0]) }, pack); err != nil {
+		return nil, err
 	}
 	if len(ids) == 0 {
-		return nil, ErrNotFound
+		if err := c.userPack(ctx, pack); err != nil {
+			return nil, err
+		}
+		return []index.Job{}, nil // a pack the user made, still empty
 	}
 	if _, err := c.folder(); err != nil {
 		return nil, err

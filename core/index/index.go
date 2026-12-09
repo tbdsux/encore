@@ -77,6 +77,11 @@ var migrations = []string{
 	`ALTER TABLE catalog ADD COLUMN user INTEGER NOT NULL DEFAULT 0;`,
 	// 5: ai_upgrade jobs that only align the lyrics again with the song's stems (a re-sync).
 	`ALTER TABLE jobs ADD COLUMN align_only INTEGER NOT NULL DEFAULT 0;`,
+	// 6: packs the user made; their songs name them in the catalog entry's packs, as pack mine.
+	`CREATE TABLE user_packs (
+		id    TEXT PRIMARY KEY,
+		title TEXT NOT NULL UNIQUE COLLATE NOCASE
+	);`,
 }
 
 // Open opens the SQLite database at path, creating the file and its tables if they do not exist
