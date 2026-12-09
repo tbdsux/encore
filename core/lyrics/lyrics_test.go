@@ -17,21 +17,21 @@ func line(n int, start, end int64, text string, tokens ...Token) Line {
 func TestParseLRC(t *testing.T) {
 	got := ParseLRC(`[ar:Toto]
 [ti:Africa]
-[00:01.5]I hear the drums
-[00:02.50][00:30.00]  echoing   <00:04.50>tonight
+[00:01.5]Tin roofs hum
+[00:02.50][00:30.00]  humming   <00:04.50>pebbles
 [00:08.000]
-[00:10.00]She's coming in
+[00:10.00]Pip's tin kazoo
 [00:40.00]夜空
 `, 40500)
 	// A line ends after its estimated singing time (120 ms a character, CJK three) unless the
 	// next stamp or the song's end comes first.
 	want := &Lyrics{FormatVersion: 1, TimingGranularity: "line", Lines: []Line{
-		line(1, 1500, 2500, "I hear the drums"), // next stamp first
-		line(2, 2500, 5340, "echoing tonight", // a word stamp; the last word gets its singing time
-			Token{"echoing ", 2500, 4500}, Token{"tonight", 4500, 5340}),
-		line(3, 10000, 11800, "She's coming in"), // not held to 0:30
-		line(4, 30000, 32840, "echoing tonight", // second stamp moves the words along
-			Token{"echoing ", 30000, 32000}, Token{"tonight", 32000, 32840}),
+		line(1, 1500, 2500, "Tin roofs hum"), // next stamp first
+		line(2, 2500, 5340, "humming pebbles", // a word stamp; the last word gets its singing time
+			Token{"humming ", 2500, 4500}, Token{"pebbles", 4500, 5340}),
+		line(3, 10000, 11800, "Pip's tin kazoo"), // not held to 0:30
+		line(4, 30000, 32840, "humming pebbles", // second stamp moves the words along
+			Token{"humming ", 30000, 32000}, Token{"pebbles", 32000, 32840}),
 		line(5, 40000, 40500, "夜空"), // 720 ms, song ends first
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -62,9 +62,9 @@ func TestParseEnhancedLRC(t *testing.T) {
 }
 
 func TestParsePlain(t *testing.T) {
-	got := ParsePlain("[Chorus]\n  I hear   the drums \n\n[ar:Toto]\necho\n")
+	got := ParsePlain("[Chorus]\n  Tin   roofs hum \n\n[ar:Toto]\necho\n")
 	want := &Lyrics{FormatVersion: 1, TimingGranularity: "plain", Lines: []Line{
-		{ID: "l1", Singer: "A", Text: "I hear the drums"},
+		{ID: "l1", Singer: "A", Text: "Tin roofs hum"},
 		{ID: "l2", Singer: "A", Text: "echo"},
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -109,6 +109,7 @@ func TestParseTellsFormatsApart(t *testing.T) {
 		"[00:01.00]<00:01.00>word<00:02.00>": "word",
 		"[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,,{\\k100}hi": "word",
 		"just words": "plain",
+		`{"formatVersion":1,"timingGranularity":"word","lines":[{"id":"l1","singer":"A","lane":0,"text":"hi"}]}`: "word",
 	} {
 		if got := Parse(text, 0); got == nil || got.TimingGranularity != want {
 			t.Errorf("Parse(%q) = %s, want %s", text, dump(got), want)
@@ -165,12 +166,12 @@ func TestFindSearches(t *testing.T) {
 		if r.URL.Path != "/api/search" || r.URL.Query().Get("track_name") != "Africa" || r.URL.Query().Get("artist_name") != "Toto" || r.UserAgent() == "" {
 			t.Errorf("request %s, User-Agent %q", r.URL, r.UserAgent())
 		}
-		_, _ = w.Write([]byte(`[{"duration":295.0,"syncedLyrics":"[00:01.00]drums"}]`))
+		_, _ = w.Write([]byte(`[{"duration":295.0,"syncedLyrics":"[00:01.00]kazoo"}]`))
 	}))
 	defer srv.Close()
 	c := NewLRCLIB("test")
 	c.BaseURL = srv.URL
-	if lrc, err := c.Find(t.Context(), "Africa", "Toto", 295000); err != nil || lrc != "[00:01.00]drums" {
+	if lrc, err := c.Find(t.Context(), "Africa", "Toto", 295000); err != nil || lrc != "[00:01.00]kazoo" {
 		t.Fatalf("Find = %q, %v", lrc, err)
 	}
 }
@@ -189,10 +190,10 @@ func TestParseUltraStar(t *testing.T) {
 #BPM:150
 #GAP:1000
 P1
-: 0 2 60 I
-: 4 2 62  hear
-* 6 4 64  dr~
-: 10 2 62 ums
+: 0 2 60 We
+: 4 2 62  zip
+* 6 4 64  pl~
+: 10 2 62 onk
 : 12 2 60 ~
 - 14
 P2
@@ -205,8 +206,8 @@ E
 	}
 	// A beat is 60000 / (150 * 4) = 100 ms after the 1000 ms gap.
 	want := &Lyrics{FormatVersion: 1, TimingGranularity: "word", Lines: []Line{
-		line(1, 1000, 2400, "I hear drums", // the "~" note holds "ums"
-			Token{"I ", 1000, 1200}, Token{"hear ", 1400, 1600}, Token{"dr", 1600, 2000}, Token{"ums", 2000, 2400}),
+		line(1, 1000, 2400, "We zip plonk", // the "~" note holds "onk"
+			Token{"We ", 1000, 1200}, Token{"zip ", 1400, 1600}, Token{"pl", 1600, 2000}, Token{"onk", 2000, 2400}),
 		{
 			ID: "l2", StartMs: new(int64(3000)), EndMs: new(int64(3400)), Singer: "B", Lane: 1, Text: "Hey!",
 			Tokens: []Token{{"Hey!", 3000, 3400}},

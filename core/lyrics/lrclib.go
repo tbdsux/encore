@@ -3,6 +3,7 @@ package lyrics
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -43,30 +44,75 @@ func (c *LRCLIB) Find(ctx context.Context, title, artist string, durationMs int6
 	} else {
 		q.Set("q", title)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/search?"+q.Encode(), nil)
+	results, err := c.search(ctx, q)
 	if err != nil {
 		return "", err
-	}
-	req.Header.Set("User-Agent", c.UserAgent)
-	res, err := c.Client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("lrclib: %s", res.Status)
-	}
-	var results []result
-	if err := json.NewDecoder(res.Body).Decode(&results); err != nil {
-		return "", fmt.Errorf("lrclib: %w", err)
 	}
 	return pick(results, durationMs), nil
 }
 
+// Track is a song's synced lyrics on LRCLIB, with the length of the recording they were timed to.
+type Track struct {
+	SyncedLyrics string
+	DurationMs   int64
+	Album        string
+}
+
+// ErrNoSyncedLyrics means LRCLIB has no synced lyrics for a song.
+var ErrNoSyncedLyrics = errors.New("lrclib: no synced lyrics")
+
+// Synced returns the synced lyrics of a song's original recording: the best record of its most
+// voted recording (see Clusters).
+func (c *LRCLIB) Synced(ctx context.Context, title, artist string) (Track, error) {
+	clusters, err := c.Clusters(ctx, title, artist)
+	if err != nil {
+		return Track{}, err
+	}
+	r := clusters[0].Records[0]
+	return Track{SyncedLyrics: r.Synced, DurationMs: r.DurationMs, Album: r.Album}, nil
+}
+
+// search runs GET /api/search.
+func (c *LRCLIB) search(ctx context.Context, q url.Values) ([]result, error) {
+	var results []result
+	return results, c.get(ctx, "/api/search?"+q.Encode(), &results)
+}
+
+// get decodes an LRCLIB answer into out. A 404 (no such record) is ErrNoSyncedLyrics.
+func (c *LRCLIB) get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", c.UserAgent)
+	res, err := c.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("lrclib: %s: %w", res.Status, ErrNoSyncedLyrics)
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("lrclib: %s", res.Status)
+	}
+	if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+		return fmt.Errorf("lrclib: %w", err)
+	}
+	return nil
+}
+
 type result struct {
+	ID           int64   `json:"id"`
+	TrackName    string  `json:"trackName"`
+	ArtistName   string  `json:"artistName"`
 	Duration     float64 `json:"duration"` // seconds
 	SyncedLyrics string  `json:"syncedLyrics"`
 	PlainLyrics  string  `json:"plainLyrics"`
+	AlbumName    string  `json:"albumName"`
+	Instrumental bool    `json:"instrumental"`
+	HasWordSync  bool    `json:"hasWordSync"`
+	Lyricsfile   string  `json:"lyricsfile"` // YAML, see ParseLyricsfile
 }
 
 // pick returns the lyrics closest in length to durationMs, synced ones before plain ones (in

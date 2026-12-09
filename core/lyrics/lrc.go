@@ -1,6 +1,7 @@
 package lyrics
 
 import (
+	"encoding/json"
 	"regexp"
 	"sort"
 	"strconv"
@@ -22,6 +23,7 @@ type Line struct {
 	Singer  string  `json:"singer"`
 	Lane    int     `json:"lane"`
 	Text    string  `json:"text"`
+	Timing  string  `json:"timing,omitempty"` // "word" or "line", set by AI word sync
 	Tokens  []Token `json:"tokens,omitempty"`
 }
 
@@ -32,9 +34,16 @@ type Token struct {
 	EndMs   int64  `json:"endMs"`
 }
 
-// Parse reads lyrics in any format the library knows, told apart by content: UltraStar songs,
-// ASS/SSA karaoke subtitles, LRC, or plain text. It returns nil when there are no lyrics.
+// Parse reads lyrics in any format the library knows, told apart by content: a lyrics document
+// (lyrics.schema.json, as .ksong bundles keep them), UltraStar songs, ASS/SSA karaoke subtitles,
+// LRC, or plain text. It returns nil when there are no lyrics.
 func Parse(text string, durationMs int64) *Lyrics {
+	if strings.HasPrefix(strings.TrimSpace(text), "{") {
+		var doc Lyrics
+		if json.Unmarshal([]byte(text), &doc) == nil && len(doc.Lines) > 0 {
+			return &doc
+		}
+	}
 	if IsUltraStar(text) {
 		_, l := ParseUltraStar(text)
 		return l
