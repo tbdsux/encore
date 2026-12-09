@@ -1,6 +1,7 @@
 package index
 
 import (
+	"database/sql"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -47,5 +48,35 @@ func TestFTS5Trigram(t *testing.T) {
 func TestOpenRejectsQueryInPath(t *testing.T) {
 	if _, err := Open(t.Context(), filepath.Join(t.TempDir(), "a?b.db")); err == nil {
 		t.Error("Open accepted a path with '?'")
+	}
+}
+
+// Migration 4 keeps version 3 catalog rows as pack entries (user 0).
+func TestMigration4(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "encore.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		migrations[0], migrations[1], migrations[2], `PRAGMA user_version = 3`,
+		`INSERT INTO catalog (id, title, artist, entry, song_id) VALUES ('a-b', 'B', 'A', '{}', 's1')`,
+	} {
+		if _, err := old.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = old.Close()
+
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var songID string
+	var user int
+	if err := db.QueryRowContext(ctx, `SELECT song_id, user FROM catalog WHERE id = 'a-b'`).Scan(&songID, &user); err != nil || songID != "s1" || user != 0 {
+		t.Errorf("migrated entry = %q %d %v, want s1 0", songID, user, err)
 	}
 }

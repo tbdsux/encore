@@ -2,7 +2,9 @@ package index
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -21,7 +23,7 @@ func TestSongs(t *testing.T) {
 		{ID: "2", Path: "/m/abba.mp3", Title: "Dancing Queen", Artist: "ABBA", Manifest: []byte(`"dancing"`)},
 		{
 			ID: "3", Path: "/m/toto.mp3", Title: "Africa", Artist: "Toto", Album: "Toto IV", Manifest: []byte(`"africa"`),
-			Lyrics: "[00:01.00]drums", LyricsWords: "I hear the drums echoing tonight",
+			Lyrics: "[00:01.00]drums", LyricsWords: "copper lanterns echoing softly",
 		},
 	} {
 		if err := PutSong(ctx, db, s); err != nil {
@@ -30,7 +32,7 @@ func TestSongs(t *testing.T) {
 	}
 	search := func(q string) []string {
 		t.Helper()
-		got, err := SearchSongs(ctx, db, q, 10)
+		got, err := SearchSongs(ctx, db, q, Filter{}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,5 +167,82 @@ func TestLyricOffsetOutlivesRescans(t *testing.T) {
 	}
 	if _, err := SetLyricOffset(ctx, db, "nope", 1); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("SetLyricOffset(unknown) = %v", err)
+	}
+}
+
+func TestSearchFilters(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	for i, m := range []string{
+		`{"id":"a","title":"Africa","duetMode":"solo","decade":"1980s","genres":["Rock","Pop"]}`,
+		`{"id":"b","title":"Islands in the Stream","duetMode":"duet","decade":"1980s","genres":["Country"]}`,
+		`{"id":"c","title":"Shallow","duetMode":"duet","decade":"2010s","genres":["pop"]}`,
+		`{"id":"d","title":"Untagged","duetMode":"solo"}`,
+	} {
+		var s struct{ ID, Title string }
+		if err := json.Unmarshal([]byte(m), &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := PutSong(ctx, db, Song{ID: s.ID, Path: fmt.Sprint(i), Title: s.Title, Artist: "x", Manifest: []byte(m)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		q    string
+		f    Filter
+		want []string
+	}{
+		{"", Filter{Genre: "POP"}, []string{"a", "c"}},
+		{"", Filter{Decade: "1980s"}, []string{"a", "b"}},
+		{"", Filter{Duet: true}, []string{"b", "c"}},
+		{"", Filter{Decade: "1980s", Duet: true}, []string{"b"}},
+		{"shallow", Filter{Decade: "1980s"}, nil},
+		{"shalow", Filter{Genre: "pop"}, []string{"c"}}, // typos, filtered too
+		{"shalow", Filter{Genre: "rock"}, nil},
+	} {
+		got, err := SearchSongs(ctx, db, tc.q, tc.f, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, m := range got {
+			var s struct{ ID string }
+			_ = json.Unmarshal(m, &s)
+			ids = append(ids, s.ID)
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, tc.want) {
+			t.Errorf("SearchSongs(%q, %+v) = %q, want %q", tc.q, tc.f, ids, tc.want)
+		}
+	}
+}
+
+func TestSongBySource(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	for _, s := range []Song{
+		{ID: "saved", Path: "/m/saved.ksong", Manifest: []byte(`{"source":{"type":"external_adapter","reference":"https://www.youtube.com/watch?v=abc"}}`)},
+		{ID: "local", Path: "/m/local.mp3", Manifest: []byte(`{"source":{"type":"local_folder","reference":"/m/local.mp3"}}`)},
+		{ID: "bare", Path: "/m/bare.mp3", Manifest: []byte(`{}`)},
+	} {
+		if err := PutSong(ctx, db, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id, err := SongBySource(ctx, db, "https://www.youtube.com/watch?v=abc"); err != nil || id != "saved" {
+		t.Errorf("SongBySource = %q %v, want saved", id, err)
+	}
+	for _, ref := range []string{"https://www.youtube.com/watch?v=xyz", ""} {
+		if id, err := SongBySource(ctx, db, ref); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("SongBySource(%q) = %q %v, want sql.ErrNoRows", ref, id, err)
+		}
 	}
 }

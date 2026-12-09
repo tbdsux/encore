@@ -11,7 +11,9 @@ import (
 )
 
 // Per-connection settings: every pooled connection enforces foreign keys and waits on locks.
-const pragmas = "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+// _txlock=immediate takes the write lock at BEGIN: a transaction that reads before it writes
+// would otherwise fail with SQLITE_BUSY, without waiting, when another writer got in between.
+const pragmas = "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 
 // migrations[i] moves the schema from user_version i to i+1. Append new ones; never edit one that
 // has shipped.
@@ -39,6 +41,42 @@ var migrations = []string{
 		lyrics     TEXT NOT NULL,
 		fetched_at INTEGER NOT NULL
 	);`,
+	// 2: the persisted job queue (downloads and AI upgrades) and the song catalog.
+	`CREATE TABLE jobs (
+		id         TEXT PRIMARY KEY,
+		type       TEXT NOT NULL,             -- offline_download | ai_upgrade
+		status     TEXT NOT NULL,             -- queued | running | done | failed
+		song_id    TEXT NOT NULL DEFAULT '',
+		catalog_id TEXT NOT NULL DEFAULT '',
+		error      TEXT NOT NULL DEFAULT '',
+		priority   INTEGER NOT NULL DEFAULT 0, -- higher runs first (upgrade-now)
+		created_at INTEGER NOT NULL,           -- unix nanoseconds
+		updated_at INTEGER NOT NULL
+	);
+	CREATE INDEX jobs_queue ON jobs (type, status, priority DESC, created_at);
+	CREATE TABLE catalog (
+		id       TEXT PRIMARY KEY,    -- slug of artist and title, stable across packs and releases
+		title    TEXT NOT NULL,
+		artist   TEXT NOT NULL,
+		entry    TEXT NOT NULL,       -- JSON: year, decade, genres, language, duet, packs
+		song_id  TEXT NOT NULL DEFAULT '',
+		error    TEXT NOT NULL DEFAULT '',  -- why the last fetch found nothing ('' when none)
+		unavailable INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE VIRTUAL TABLE catalog_fts USING fts5(
+		id UNINDEXED, title, artist, tokenize = 'unicode61 remove_diacritics 2'
+	);`,
+	// 3: cancel, retry with backoff and timing (status gains cancelled), and per-target lookups.
+	`ALTER TABLE jobs ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;   -- times the job was claimed
+	ALTER TABLE jobs ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0; -- unix ns; 0 = now
+	ALTER TABLE jobs ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0; -- unix ns of the last claim
+	ALTER TABLE jobs ADD COLUMN stops INTEGER NOT NULL DEFAULT 0;      -- crashes and kills during it
+	CREATE INDEX jobs_catalog ON jobs (type, catalog_id, created_at);
+	CREATE INDEX jobs_song ON jobs (type, song_id, created_at);`,
+	// 4: catalog entries the user added (pack mine), which Load keeps when it re-reads the packs.
+	`ALTER TABLE catalog ADD COLUMN user INTEGER NOT NULL DEFAULT 0;`,
+	// 5: ai_upgrade jobs that only align the lyrics again with the song's stems (a re-sync).
+	`ALTER TABLE jobs ADD COLUMN align_only INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // Open opens the SQLite database at path, creating the file and its tables if they do not exist

@@ -85,7 +85,7 @@ func TestScan(t *testing.T) {
 	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
 		t.Fatalf("Scan = %d, %v; want 1 song", n, err)
 	}
-	found, err := index.SearchSongs(ctx, db, "africa", 10)
+	found, err := index.SearchSongs(ctx, db, "africa", index.Filter{}, 10)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("search after scan = %d results, %v", len(found), err)
 	}
@@ -112,7 +112,7 @@ func TestScan(t *testing.T) {
 	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
 		t.Errorf("rescan after adding lyrics = %d, %v; want 1", n, err)
 	}
-	found, err = index.SearchSongs(ctx, db, "drums", 10)
+	found, err = index.SearchSongs(ctx, db, "drums", index.Filter{}, 10)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("lyric search = %d results, %v", len(found), err)
 	}
@@ -126,7 +126,7 @@ func TestScan(t *testing.T) {
 	if _, err := Scan(ctx, db, dir); err != nil {
 		t.Fatal(err)
 	}
-	if found, _ := index.SearchSongs(ctx, db, "", 10); len(found) != 0 {
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 0 {
 		t.Errorf("deleted file still indexed: %d songs", len(found))
 	}
 }
@@ -183,7 +183,7 @@ func TestVideoSongs(t *testing.T) {
 	if n, err := Scan(ctx, db, dir); err != nil || n != 1 {
 		t.Fatalf("Scan = %d, %v", n, err)
 	}
-	found, _ := index.SearchSongs(ctx, db, "", 10)
+	found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10)
 	var m Manifest
 	if err := json.Unmarshal(found[0], &m); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestUltraStarDuet(t *testing.T) {
 	if _, err := Scan(ctx, db, dir); err != nil {
 		t.Fatal(err)
 	}
-	found, _ := index.SearchSongs(ctx, db, "", 10)
+	found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10)
 	var m Manifest
 	if err := json.Unmarshal(found[0], &m); err != nil {
 		t.Fatal(err)

@@ -110,6 +110,15 @@ func GetSong(ctx context.Context, db *sql.DB, id string) (Song, error) {
 	return s, err
 }
 
+// SongBySource returns the id of a song whose manifest source.reference is reference (a saved
+// upload's URL), or sql.ErrNoRows.
+// shortcut: reads every manifest, fine for some ten thousand songs; add an expression index past that.
+func SongBySource(ctx context.Context, db *sql.DB, reference string) (string, error) {
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT id FROM songs WHERE json_extract(manifest, '$.source.reference') = ? LIMIT 1`, reference).Scan(&id)
+	return id, err
+}
+
 // negativeLyricsTTL is how long a lookup that found no lyrics is trusted: LRCLIB keeps growing.
 const negativeLyricsTTL = 7 * 24 * time.Hour
 
@@ -132,21 +141,47 @@ func CacheLyrics(ctx context.Context, db *sql.DB, key, lyrics string) error {
 	return err
 }
 
-// SearchSongs returns the manifests of songs whose title, artist, album or lyrics have every word
-// of q as a word prefix, best match first (title and artist weigh most). When none has, it returns
-// the songs whose title and artist are close to q despite typos. An empty q lists the library by
-// artist and title.
-func SearchSongs(ctx context.Context, db *sql.DB, q string, limit int) ([][]byte, error) {
+// Filter narrows a search to songs whose manifest has a genre (any case), a decade ("1990s") or,
+// with Duet, more than one singer. Zero fields match every song.
+type Filter struct {
+	Genre, Decade string
+	Duet          bool
+}
+
+// sql returns the filter as a condition on songs s, with its arguments.
+func (f Filter) sql() (string, []any) {
+	conds, args := []string{"1"}, []any{}
+	if f.Genre != "" {
+		conds = append(conds, `EXISTS (SELECT 1 FROM json_each(s.manifest, '$.genres') WHERE value = ? COLLATE NOCASE)`)
+		args = append(args, f.Genre)
+	}
+	if f.Decade != "" {
+		conds = append(conds, `json_extract(s.manifest, '$.decade') = ?`)
+		args = append(args, f.Decade)
+	}
+	if f.Duet {
+		conds = append(conds, `json_extract(s.manifest, '$.duetMode') != 'solo'`)
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+// SearchSongs returns the manifests of songs that pass f and whose title, artist, album or lyrics
+// have every word of q as a word prefix, best match first (title and artist weigh most). When none
+// has, it returns the songs whose title and artist are close to q despite typos. An empty q lists
+// the songs by artist and title.
+func SearchSongs(ctx context.Context, db *sql.DB, q string, f Filter, limit int) ([][]byte, error) {
+	cond, args := f.sql()
 	var rows *sql.Rows
 	var err error
 	if match := ftsQuery(q); match == "" {
 		rows, err = db.QueryContext(ctx,
-			`SELECT manifest FROM songs ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE LIMIT ?`, limit)
+			`SELECT manifest FROM songs s WHERE `+cond+` ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE LIMIT ?`, //nolint:gosec // cond is fixed SQL, values are arguments
+			append(args, limit)...)
 	} else {
+		const matching = `SELECT s.manifest FROM songs_fts JOIN songs s ON s.id = songs_fts.id WHERE songs_fts MATCH ? AND `
 		// bm25 weights follow the columns: id, title, artist, album, lyrics.
-		rows, err = db.QueryContext(ctx,
-			`SELECT s.manifest FROM songs_fts JOIN songs s ON s.id = songs_fts.id
-			 WHERE songs_fts MATCH ? ORDER BY bm25(songs_fts, 0, 10, 8, 4, 1) LIMIT ?`, match, limit)
+		rows, err = db.QueryContext(ctx, matching+cond+` ORDER BY bm25(songs_fts, 0, 10, 8, 4, 1) LIMIT ?`, //nolint:gosec // as above
+			append(append([]any{match}, args...), limit)...)
 	}
 	if err != nil {
 		return nil, err
@@ -164,7 +199,7 @@ func SearchSongs(ctx context.Context, db *sql.DB, q string, limit int) ([][]byte
 		return manifests, err
 	}
 	_ = rows.Close()
-	return closeSongs(ctx, db, q, limit)
+	return closeSongs(ctx, db, q, f, limit)
 }
 
 // minSimilarity is the share of the query's trigrams a title and artist must have to count as a
@@ -175,13 +210,14 @@ const minSimilarity = 0.5
 // trigrams, closest first: "bohemain rapsody" finds Bohemian Rhapsody.
 // shortcut: compares q with every song's title and artist, fine for some ten thousand songs; move
 // candidates to an FTS5 trigram table past that.
-func closeSongs(ctx context.Context, db *sql.DB, q string, limit int) ([][]byte, error) {
+func closeSongs(ctx context.Context, db *sql.DB, q string, f Filter, limit int) ([][]byte, error) {
 	manifests := [][]byte{}
 	want := trigrams(q)
 	if len(want) == 0 {
 		return manifests, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id, title, artist FROM songs`)
+	cond, args := f.sql()
+	rows, err := db.QueryContext(ctx, `SELECT id, title, artist FROM songs s WHERE `+cond, args...) //nolint:gosec // cond is fixed SQL, values are arguments
 	if err != nil {
 		return nil, err
 	}

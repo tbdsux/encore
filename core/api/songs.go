@@ -53,7 +53,7 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 				return
 			}
 		} else if opts.Songs != nil {
-			manifests, err := index.SearchSongs(r.Context(), opts.Songs, q.Get("q"), limit)
+			manifests, err := index.SearchSongs(r.Context(), opts.Songs, q.Get("q"), index.Filter{}, limit)
 			if err != nil {
 				serverError(w, err)
 				return
