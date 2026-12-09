@@ -455,11 +455,113 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Curated packs of the song catalog. */
+        /**
+         * Packs of the song catalog.
+         * @description The curated packs, then pack `mine` once the user added a song, then the packs the user made (`user` set), oldest first.
+         */
         get: operations["listCatalogPacks"];
+        put?: never;
+        /**
+         * Make an empty pack of the user's own.
+         * @description Answers 400 for a title that is empty or longer than 60 characters once trimmed, and 409 when another pack the user made has the title, letter case aside.
+         */
+        post: operations["createCatalogPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/packs/{pack}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a pack the user made.
+         * @description Its songs stay in their other packs and in the library; a song in neither leaves the catalog, and its queued download is cancelled. Answers 404 for any other pack.
+         */
+        delete: operations["deleteCatalogPack"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a pack the user made.
+         * @description Answers 400 for a title that is empty or longer than 60 characters once trimmed, 404 for any other pack, and 409 when another pack the user made has the title, letter case aside.
+         */
+        patch: operations["renameCatalogPack"];
+        trace?: never;
+    };
+    "/catalog/packs/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a pack of the user's own from a pack file.
+         * @description All or nothing. Each song joins the catalog entry of its artist and title, or becomes a new entry with the file's facts, looked up online only when fetched. The file's `id` and `description` are not kept. Answers 400 with why for a file that is not a valid pack (unknown fields, a bad title, no songs or over 1000, a song without a title or artist, with a bad year, language or genres, or twice), 409 when another pack the user made has its title and 413 for a file over 1 MB.
+         */
+        post: operations["importCatalogPack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/packs/{pack}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One of the user's packs as a pack file, to save.
+         * @description For pack `mine` or a pack the user made; `/catalog/packs/import` reads it back. Its songs are by artist and title, its `id` the title's slug. Sent as an attachment named after that id. Answers 404 for any other pack.
+         */
+        get: operations["exportCatalogPack"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/packs/{pack}/entries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a catalog song in a pack the user made.
+         * @description Doing it again changes nothing. Answers 404 for any other pack or an unknown entry.
+         */
+        put: operations["addCatalogPackEntry"];
+        post?: never;
+        /**
+         * Take a catalog song out of pack `mine` or a pack the user made.
+         * @description A song left in no pack and not in the library leaves the catalog, and its queued download is cancelled; a library song stays. Answers 404 for any other pack or an unknown entry.
+         */
+        delete: operations["removeCatalogPackEntry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -579,7 +681,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch every song of a catalog pack.
-         * @description Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
+         * @description Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job; for an empty pack the user made, none. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
          */
         post: operations["fetchCatalogPack"];
         delete?: never;
@@ -865,6 +967,27 @@ export interface components {
             description: string;
             /** @description Songs in the pack. */
             count: number;
+            /** @description Made by the user (`POST /catalog/packs` or `/catalog/packs/import`); only such packs take songs, are renamed and are deleted. Songs can be taken out of pack `mine` too. */
+            user?: boolean;
+        };
+        CatalogPackCreate: {
+            title: string;
+        };
+        /** @description A pack as a file, the shape of the curated packs in `core/catalog/packs/`. */
+        CatalogPackFile: {
+            id?: string;
+            title: string;
+            description?: string;
+            songs: {
+                title: string;
+                artist: string;
+                /** @description Left out when unknown. */
+                year?: number;
+                genres?: string[];
+                /** @description ISO 639-1 code, e.g. `en`; left out when unknown. */
+                language?: string;
+                duet?: boolean;
+            }[];
         };
         CatalogPackList: {
             packs: components["schemas"]["CatalogPack"][];
@@ -1829,6 +1952,171 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CatalogPackList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCatalogPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPackCreate"];
+            };
+        };
+        responses: {
+            /** @description The new pack. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPack"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCatalogPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameCatalogPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPackCreate"];
+            };
+        };
+        responses: {
+            /** @description The pack, renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPack"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    importCatalogPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPackFile"];
+            };
+        };
+        responses: {
+            /** @description The new pack. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPack"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportCatalogPack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pack file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPackFile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addCatalogPackEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The song is in the pack. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeCatalogPackEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The song is not in the pack. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

@@ -469,13 +469,131 @@ paths:
     get:
       operationId: listCatalogPacks
       tags: [catalog]
-      summary: Curated packs of the song catalog.
+      summary: Packs of the song catalog.
+      description: The curated packs, then pack `mine` once the user added a song, then the packs the user made (`user` set), oldest first.
       responses:
         '200':
           description: Catalog packs.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CatalogPackList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createCatalogPack
+      tags: [catalog]
+      summary: Make an empty pack of the user's own.
+      description: Answers 400 for a title that is empty or longer than 60 characters once trimmed, and 409 when another pack the user made has the title, letter case aside.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogPackCreate' }
+      responses:
+        '201':
+          description: The new pack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogPack' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs/{pack}:
+    parameters:
+      - name: pack
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    patch:
+      operationId: renameCatalogPack
+      tags: [catalog]
+      summary: Rename a pack the user made.
+      description: Answers 400 for a title that is empty or longer than 60 characters once trimmed, 404 for any other pack, and 409 when another pack the user made has the title, letter case aside.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogPackCreate' }
+      responses:
+        '200':
+          description: The pack, renamed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogPack' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteCatalogPack
+      tags: [catalog]
+      summary: Delete a pack the user made.
+      description: Its songs stay in their other packs and in the library; a song in neither leaves the catalog, and its queued download is cancelled. Answers 404 for any other pack.
+      responses:
+        '204':
+          description: Deleted.
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs/import:
+    post:
+      operationId: importCatalogPack
+      tags: [catalog]
+      summary: Make a pack of the user's own from a pack file.
+      description: All or nothing. Each song joins the catalog entry of its artist and title, or becomes a new entry with the file's facts, looked up online only when fetched. The file's `id` and `description` are not kept. Answers 400 with why for a file that is not a valid pack (unknown fields, a bad title, no songs or over 1000, a song without a title or artist, with a bad year, language or genres, or twice), 409 when another pack the user made has its title and 413 for a file over 1 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogPackFile' }
+      responses:
+        '201':
+          description: The new pack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogPack' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs/{pack}/export:
+    parameters:
+      - name: pack
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    get:
+      operationId: exportCatalogPack
+      tags: [catalog]
+      summary: One of the user's packs as a pack file, to save.
+      description: For pack `mine` or a pack the user made; `/catalog/packs/import` reads it back. Its songs are by artist and title, its `id` the title's slug. Sent as an attachment named after that id. Answers 404 for any other pack.
+      responses:
+        '200':
+          description: The pack file.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogPackFile' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs/{pack}/entries/{id}:
+    parameters:
+      - name: pack
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    put:
+      operationId: addCatalogPackEntry
+      tags: [catalog]
+      summary: Put a catalog song in a pack the user made.
+      description: Doing it again changes nothing. Answers 404 for any other pack or an unknown entry.
+      responses:
+        '204':
+          description: The song is in the pack.
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: removeCatalogPackEntry
+      tags: [catalog]
+      summary: Take a catalog song out of pack `mine` or a pack the user made.
+      description: A song left in no pack and not in the library leaves the catalog, and its queued download is cancelled; a library song stays. Answers 404 for any other pack or an unknown entry.
+      responses:
+        '204':
+          description: The song is not in the pack.
         default: { $ref: '#/components/responses/Problem' }
 
   /catalog:
@@ -615,7 +733,7 @@ paths:
       operationId: fetchCatalogPack
       tags: [catalog]
       summary: Fetch every song of a catalog pack.
-      description: Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
+      description: Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job; for an empty pack the user made, none. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
       responses:
         '202':
           description: The jobs queued.
@@ -1048,6 +1166,47 @@ components:
         title: { type: string }
         description: { type: string }
         count: { type: integer, minimum: 0, description: 'Songs in the pack.' }
+        user:
+          type: boolean
+          description: Made by the user (`POST /catalog/packs` or `/catalog/packs/import`); only such packs take songs, are renamed and are deleted. Songs can be taken out of pack `mine` too.
+
+    CatalogPackCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 60 }
+
+    CatalogPackFile:
+      description: A pack as a file, the shape of the curated packs in `core/catalog/packs/`.
+      type: object
+      additionalProperties: false
+      required: [title, songs]
+      properties:
+        id: { type: string }
+        title: { type: string, minLength: 1, maxLength: 60 }
+        description: { type: string }
+        songs:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, artist]
+            properties:
+              title: { type: string, minLength: 1, maxLength: 200 }
+              artist: { type: string, minLength: 1, maxLength: 200 }
+              year: { type: integer, minimum: 1900, description: 'Left out when unknown.' }
+              genres:
+                type: array
+                maxItems: 10
+                items: { type: string, minLength: 1, maxLength: 40 }
+              language:
+                type: string
+                pattern: '^[a-z]{2}$'
+                description: ISO 639-1 code, e.g. `en`; left out when unknown.
+              duet: { type: boolean }
 
     CatalogPackList:
       type: object
