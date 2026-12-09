@@ -266,7 +266,9 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className={cn(
-                'h-10 w-full rounded-full border border-line-strong bg-surface-sunken pr-16 pl-10 text-md placeholder:text-fg-muted',
+                'h-10 w-full rounded-full border border-line-strong bg-surface-sunken pl-10 text-md placeholder:text-fg-muted',
+                // Room for the shortcut hint; once typing, the clear button takes the edge.
+                query ? 'pr-4' : 'pr-16',
                 focusRing,
               )}
             />
