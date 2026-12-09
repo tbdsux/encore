@@ -775,7 +775,8 @@ export function CatalogPanel({
   const ownPack = userPack ?? (packInfo?.id === 'mine' ? packInfo : undefined);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // In a short panel the controls scroll away so the list keeps a usable height.
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {(jobs.some(isActive) || retryN > 0) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 text-sm">
           <QueueSummary jobs={jobs} title={jobTitle} splits={canUpgrade} />
@@ -818,7 +819,7 @@ export function CatalogPanel({
             )}
           />
         </div>
-        <fieldset className="-mx-4 flex min-w-0 gap-1.5 overflow-x-auto px-4 pb-1">
+        <fieldset className="flex flex-wrap gap-1.5">
           <legend className="sr-only">Packs</legend>
           <button
             type="button"
@@ -834,7 +835,8 @@ export function CatalogPanel({
               type="button"
               aria-pressed={pack === p.id}
               onClick={() => setPack(p.id)}
-              className={pill(pack === p.id)}
+              // A long pack title ends in an ellipsis rather than overflow the panel.
+              className={cn(pill(pack === p.id), 'max-w-full truncate')}
             >
               {p.title}
               <span className="sr-only">, </span>
@@ -956,7 +958,7 @@ export function CatalogPanel({
           </Dialog>
         </div>
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div ref={scroller} className="min-h-40 flex-1 overflow-y-auto px-2 pb-2">
         {list.length > 0 ? (
           <ul>
             {list.map((entry) => {

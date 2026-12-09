@@ -397,7 +397,7 @@ function FilterPills({
   onChange: (filter: SongFilter) => void;
 }) {
   return (
-    <fieldset className="-mx-4 flex min-w-0 gap-1.5 overflow-x-auto px-4 pb-1">
+    <fieldset className="flex flex-wrap gap-1.5">
       <legend className="sr-only">Filters</legend>
       {PILLS.map(({ label, key, value }) => {
         const on = filter[key] === value;
