@@ -45,14 +45,15 @@ def encode(audio: np.ndarray, bundle: Path, role: str) -> dict[str, object]:
     partial = out.with_name(f"{out.name}.partial")
     ffmpeg(*PCM, "-i", "-", *OPUS, "-y", str(partial), stdin=np.asarray(audio, "<f4").tobytes())
     partial.replace(out)  # a failed run never leaves half a stem where a good one was
+    return describe(bundle, path, "audio/ogg")
+
+
+def describe(bundle: Path, path: str, mime_type: str) -> dict[str, object]:
+    """The manifest asset of the bundle file at `path`."""
+    out = bundle / path
     with out.open("rb") as f:
         sha256 = hashlib.file_digest(f, "sha256").hexdigest()
-    return {
-        "path": path,
-        "mimeType": "audio/ogg",
-        "sizeBytes": out.stat().st_size,
-        "sha256": sha256,
-    }
+    return {"path": path, "mimeType": mime_type, "sizeBytes": out.stat().st_size, "sha256": sha256}
 
 
 def load(separator: Any, model: str) -> None:
@@ -62,8 +63,9 @@ def load(separator: Any, model: str) -> None:
         raise RuntimeError(f"could not load {model}, see the log") from err
 
 
-def separate(source: Path, bundle: Path, models: Path) -> tuple[dict[str, object], dict[str, bool]]:
-    """Separates `source` into stems in `bundle`; returns their manifest assets and capabilities."""
+def separate(source: Path, bundle: Path, models: Path) -> dict[str, dict[str, object]]:
+    """Separates `source` into stems in `bundle` and returns their manifest assets: two
+    (instrumental and lead) when the lead and backing split fails."""
     from audio_separator.separator import Separator  # imports torch, so only once a job runs
 
     # A threshold of 1 keeps stems at the mix's level, so they still add up to the original.
@@ -88,6 +90,4 @@ def separate(source: Path, bundle: Path, models: Path) -> tuple[dict[str, object
     except Exception:
         log.exception("lead/backing split failed, writing two stems")
         stems["lead"] = mix["Vocals"]  # two-stem bundles keep every vocal in `lead`
-    assets = {role: encode(audio, bundle, role) for role, audio in stems.items()}
-    three = len(stems) == 3
-    return assets, {"hasThreeStems": three, "hasTwoStems": not three}
+    return {role: encode(audio, bundle, role) for role, audio in stems.items()}

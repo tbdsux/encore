@@ -20,6 +20,7 @@ class JobState(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class InvalidJobRequestError(ValueError):
@@ -33,33 +34,51 @@ class JobRequest:
     id: str
     song_id: str
     bundle_path: Path
+    lyric_offset_ms: int = 0
+    align_only: bool = False
 
     @classmethod
     def from_json(cls, data: object) -> JobRequest:
-        """Validates a decoded JSON request: `{"id", "songId", "bundlePath"}`, nothing else."""
+        """Validates a decoded JSON request (`AiJobRequest` in openapi.yaml): `{"id", "songId",
+        "bundlePath", "lyricOffsetMs"?, "alignOnly"?}`, nothing else."""
         if not isinstance(data, dict):
             raise InvalidJobRequestError("expected a JSON object")
-        if unknown := data.keys() - {"id", "songId", "bundlePath"}:
+        fields = {"id", "songId", "bundlePath", "lyricOffsetMs", "alignOnly"}
+        if unknown := data.keys() - fields:
             raise InvalidJobRequestError(f"unknown fields: {', '.join(sorted(unknown))}")
         job_id, song_id, bundle = data.get("id"), data.get("songId"), data.get("bundlePath")
+        offset, align_only = data.get("lyricOffsetMs", 0), data.get("alignOnly", False)
         if not isinstance(job_id, str) or not job_id:
             raise InvalidJobRequestError("id must be a non-empty string")
         if not isinstance(song_id, str) or not SONG_ID.fullmatch(song_id):
             raise InvalidJobRequestError("songId must be a ULID or a lowercase UUID")
         if not isinstance(bundle, str) or not Path(bundle).is_absolute():
             raise InvalidJobRequestError("bundlePath must be an absolute path")
-        return cls(job_id, song_id, Path(bundle))
+        if type(offset) is not int:  # a bool is an int to isinstance
+            raise InvalidJobRequestError("lyricOffsetMs must be an integer")
+        if not isinstance(align_only, bool):
+            raise InvalidJobRequestError("alignOnly must be a boolean")
+        return cls(job_id, song_id, Path(bundle), offset, align_only)
+
+    def asset(self, role: str) -> str | None:
+        """The bundle-relative path of `assets.<role>` in its `manifest.json`, if it has one."""
+        manifest = json.loads((self.bundle_path / "manifest.json").read_text())
+        try:
+            entry = manifest["assets"].get(role)
+            path = None if entry is None else (self.bundle_path / entry["path"]).resolve()
+        except (AttributeError, KeyError, TypeError) as err:
+            raise ValueError(f"manifest.json has no assets.{role}.path") from err
+        if path is None:
+            return None
+        if not path.is_relative_to(self.bundle_path.resolve()):
+            raise ValueError(f"{role} is outside the bundle: {path}")
+        return entry["path"]
 
     def base_audio(self) -> Path:
         """The bundle's original audio: `assets.baseAudio` in its `manifest.json`."""
-        manifest = json.loads((self.bundle_path / "manifest.json").read_text())
-        try:
-            path = (self.bundle_path / manifest["assets"]["baseAudio"]["path"]).resolve()
-        except (KeyError, TypeError) as err:
-            raise ValueError("manifest.json has no assets.baseAudio.path") from err
-        if not path.is_relative_to(self.bundle_path.resolve()):
-            raise ValueError(f"baseAudio is outside the bundle: {path}")
-        return path
+        if path := self.asset("baseAudio"):
+            return self.bundle_path / path
+        raise ValueError("manifest.json has no assets.baseAudio.path")
 
     def as_job(
         self, status: JobState, error: str | None = None, **result: object

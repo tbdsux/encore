@@ -25,6 +25,8 @@ def test_song_id_matches_protocol_pattern() -> None:
 def test_parses_valid_request() -> None:
     request = JobRequest.from_json(VALID)
     assert request == JobRequest("job-1", "01JF8Z5Q4N2V7XK3M9T6R8W0YC", Path("/library/a.ksong"))
+    resync = JobRequest.from_json(VALID | {"lyricOffsetMs": -1500, "alignOnly": True})
+    assert (resync.lyric_offset_ms, resync.align_only) == (-1500, True)
 
 
 @pytest.mark.parametrize(
@@ -38,6 +40,9 @@ def test_parses_valid_request() -> None:
         VALID | {"songId": "not-a-ulid"},
         VALID | {"bundlePath": "relative/a.ksong"},
         VALID | {"bundlePath": 42},
+        VALID | {"lyricOffsetMs": 1.5},
+        VALID | {"lyricOffsetMs": True},
+        VALID | {"alignOnly": 1},
     ],
 )
 def test_rejects_invalid_request(data: object) -> None:
