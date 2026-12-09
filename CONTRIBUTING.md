@@ -119,6 +119,38 @@ Files named `*.gen.*` are generated and committed. Never edit them by hand; oxli
 
 `apps/apple/KaraokeCore/Sources/EncoreTokens/EncoreTokens.gen.swift` is a symlink to the tokens output, so it updates with it. CI fails when a generated file is out of date.
 
+## Adding a curated pack
+
+Curated packs are the JSON files in `core/catalog/packs/`, built into the server with `go:embed`. Users make their own packs in the app instead (README, [Your own packs](README.md#your-own-packs)). The number in a file's name sets where the pack shows in the list, so a new pack goes in as `7-rnb.json`:
+
+```json
+{
+  "id": "rnb",
+  "title": "R&B Hits",
+  "description": "One line about the pack.",
+  "songs": [
+    {
+      "title": "No Scrubs",
+      "artist": "TLC",
+      "year": 1999,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}
+```
+
+List only the facts above: the server finds each song's upload and LRCLIB lyrics when someone presses **Get**. An unknown field is an error, in the tests and at server startup. `TestPacks` (`core/catalog/catalog_test.go`) checks that:
+
+- a pack has a title, a description and 25 to 40 songs;
+- a song has a title, an artist, at least one genre, a two-letter language code (ISO 639-1) and a year from 1950 to 2025;
+- no song is in a pack twice, and a song in several packs has the same facts in each (a song is its artist and title, as `slug()` in `core/catalog/resolve.go` spells them);
+- every song of `duets` is a duet;
+- the pack ids are exactly its `want` list, in file order: add the new id there.
+
+Pick an id that is not `mine` and does not start with `pack-`: those are the packs users make. Run `go test ./catalog` in `core`, then rebuild the server (`bun run build`): the files are built into it. At startup the server syncs the catalog with the files: a song dropped from every curated pack leaves the catalog unless it is in the library or in one of the user's packs (My songs, or one they made). Users can also import a curated pack file as a pack of their own (README, [Your own packs](README.md#your-own-packs)).
+
 ## Commits
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <summary>`, e.g. `feat(web): add queue drag and drop`. The `commit-msg` hook runs commitlint, and the `pre-commit` hook formats and lints staged files.
