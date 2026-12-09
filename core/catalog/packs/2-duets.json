@@ -1,0 +1,207 @@
+{
+  "id": "duets",
+  "title": "Duets",
+  "description": "Songs for two singers: grab a partner.",
+  "songs": [
+    {
+      "title": "Don't Go Breaking My Heart",
+      "artist": "Elton John & Kiki Dee",
+      "year": 1976,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "You're the One That I Want",
+      "artist": "John Travolta & Olivia Newton-John",
+      "year": 1978,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Summer Nights",
+      "artist": "John Travolta & Olivia Newton-John",
+      "year": 1978,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Islands in the Stream",
+      "artist": "Kenny Rogers & Dolly Parton",
+      "year": 1983,
+      "genres": ["Country"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Ain't No Mountain High Enough",
+      "artist": "Marvin Gaye & Tammi Terrell",
+      "year": 1967,
+      "genres": ["Soul"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "I Got You Babe",
+      "artist": "Sonny & Cher",
+      "year": 1965,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "(I've Had) The Time of My Life",
+      "artist": "Bill Medley & Jennifer Warnes",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "A Whole New World",
+      "artist": "Peabo Bryson & Regina Belle",
+      "year": 1992,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Shallow",
+      "artist": "Lady Gaga & Bradley Cooper",
+      "year": 2018,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Under Pressure",
+      "artist": "Queen & David Bowie",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Endless Love",
+      "artist": "Diana Ross & Lionel Richie",
+      "year": 1981,
+      "genres": ["Pop", "Soul"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "You Don't Bring Me Flowers",
+      "artist": "Barbra Streisand & Neil Diamond",
+      "year": 1978,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Somethin' Stupid",
+      "artist": "Nancy Sinatra & Frank Sinatra",
+      "year": 1967,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "One Sweet Day",
+      "artist": "Mariah Carey & Boyz II Men",
+      "year": 1995,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Say Something",
+      "artist": "A Great Big World & Christina Aguilera",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Señorita",
+      "artist": "Shawn Mendes & Camila Cabello",
+      "year": 2019,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Lucky",
+      "artist": "Jason Mraz & Colbie Caillat",
+      "year": 2008,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "The Boy Is Mine",
+      "artist": "Brandy & Monica",
+      "year": 1998,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "It's Your Love",
+      "artist": "Tim McGraw & Faith Hill",
+      "year": 1997,
+      "genres": ["Country"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Easy Lover",
+      "artist": "Philip Bailey & Phil Collins",
+      "year": 1984,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Up Where We Belong",
+      "artist": "Joe Cocker & Jennifer Warnes",
+      "year": 1982,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "On My Own",
+      "artist": "Patti LaBelle & Michael McDonald",
+      "year": 1986,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Empire State of Mind",
+      "artist": "Jay-Z & Alicia Keys",
+      "year": 2009,
+      "genres": ["Hip Hop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Beautiful Liar",
+      "artist": "Beyoncé & Shakira",
+      "year": 2007,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Somebody That I Used to Know",
+      "artist": "Gotye",
+      "year": 2011,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    }
+  ]
+}

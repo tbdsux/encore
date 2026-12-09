@@ -1,0 +1,311 @@
+{
+  "id": "2000s",
+  "title": "2000s Hits",
+  "description": "The songs that filled the 2000s.",
+  "songs": [
+    {
+      "title": "Mr. Brightside",
+      "artist": "The Killers",
+      "year": 2003,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Lucky",
+      "artist": "Jason Mraz & Colbie Caillat",
+      "year": 2008,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Empire State of Mind",
+      "artist": "Jay-Z & Alicia Keys",
+      "year": 2009,
+      "genres": ["Hip Hop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Beautiful Liar",
+      "artist": "Beyoncé & Shakira",
+      "year": 2007,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Single Ladies (Put a Ring on It)",
+      "artist": "Beyoncé",
+      "year": 2008,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Since U Been Gone",
+      "artist": "Kelly Clarkson",
+      "year": 2004,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Complicated",
+      "artist": "Avril Lavigne",
+      "year": 2002,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Rehab",
+      "artist": "Amy Winehouse",
+      "year": 2006,
+      "genres": ["Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Bad Romance",
+      "artist": "Lady Gaga",
+      "year": 2009,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Viva la Vida",
+      "artist": "Coldplay",
+      "year": 2008,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hey Ya!",
+      "artist": "OutKast",
+      "year": 2003,
+      "genres": ["Hip Hop", "Funk"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Crazy",
+      "artist": "Gnarls Barkley",
+      "year": 2006,
+      "genres": ["Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Kissed a Girl",
+      "artist": "Katy Perry",
+      "year": 2008,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Umbrella",
+      "artist": "Rihanna feat. Jay-Z",
+      "year": 2007,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Toxic",
+      "artist": "Britney Spears",
+      "year": 2004,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Beautiful",
+      "artist": "Christina Aguilera",
+      "year": 2002,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "In the End",
+      "artist": "Linkin Park",
+      "year": 2001,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Boulevard of Broken Dreams",
+      "artist": "Green Day",
+      "year": 2004,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I'm Like a Bird",
+      "artist": "Nelly Furtado",
+      "year": 2000,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Whenever, Wherever",
+      "artist": "Shakira",
+      "year": 2001,
+      "genres": ["Pop", "Latin"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Gotta Feeling",
+      "artist": "Black Eyed Peas",
+      "year": 2009,
+      "genres": ["Pop", "Dance"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Bleeding Love",
+      "artist": "Leona Lewis",
+      "year": 2007,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Grace Kelly",
+      "artist": "Mika",
+      "year": 2007,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Seven Nation Army",
+      "artist": "The White Stripes",
+      "year": 2003,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Chasing Cars",
+      "artist": "Snow Patrol",
+      "year": 2006,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "You're Beautiful",
+      "artist": "James Blunt",
+      "year": 2005,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Get the Party Started",
+      "artist": "P!nk",
+      "year": 2001,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Mercy",
+      "artist": "Duffy",
+      "year": 2008,
+      "genres": ["Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Yeah!",
+      "artist": "Usher feat. Lil Jon & Ludacris",
+      "year": 2004,
+      "genres": ["R&B", "Hip Hop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Lose Yourself",
+      "artist": "Eminem",
+      "year": 2002,
+      "genres": ["Hip Hop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Feel",
+      "artist": "Robbie Williams",
+      "year": 2002,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Can't Get You Out of My Head",
+      "artist": "Kylie Minogue",
+      "year": 2001,
+      "genres": ["Pop", "Dance"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Bad Day",
+      "artist": "Daniel Powter",
+      "year": 2005,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Love Story",
+      "artist": "Taylor Swift",
+      "year": 2008,
+      "genres": ["Country", "Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Fallin'",
+      "artist": "Alicia Keys",
+      "year": 2001,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hey, Soul Sister",
+      "artist": "Train",
+      "year": 2009,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sex on Fire",
+      "artist": "Kings of Leon",
+      "year": 2008,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Take Me Out",
+      "artist": "Franz Ferdinand",
+      "year": 2004,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}

@@ -1,0 +1,319 @@
+{
+  "id": "classics",
+  "title": "Karaoke Classics",
+  "description": "All-time karaoke favorites that everyone knows the words to.",
+  "songs": [
+    {
+      "title": "Bohemian Rhapsody",
+      "artist": "Queen",
+      "year": 1975,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Don't Stop Believin'",
+      "artist": "Journey",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Dancing Queen",
+      "artist": "ABBA",
+      "year": 1976,
+      "genres": ["Pop", "Disco"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Will Survive",
+      "artist": "Gloria Gaynor",
+      "year": 1978,
+      "genres": ["Disco"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Livin' on a Prayer",
+      "artist": "Bon Jovi",
+      "year": 1986,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Wanna Dance with Somebody (Who Loves Me)",
+      "artist": "Whitney Houston",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Girls Just Want to Have Fun",
+      "artist": "Cyndi Lauper",
+      "year": 1983,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sweet Caroline",
+      "artist": "Neil Diamond",
+      "year": 1969,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Africa",
+      "artist": "Toto",
+      "year": 1982,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Take On Me",
+      "artist": "a-ha",
+      "year": 1984,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Eye of the Tiger",
+      "artist": "Survivor",
+      "year": 1982,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Total Eclipse of the Heart",
+      "artist": "Bonnie Tyler",
+      "year": 1983,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Mr. Brightside",
+      "artist": "The Killers",
+      "year": 2003,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wonderwall",
+      "artist": "Oasis",
+      "year": 1995,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wannabe",
+      "artist": "Spice Girls",
+      "year": 1996,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Want It That Way",
+      "artist": "Backstreet Boys",
+      "year": 1999,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "...Baby One More Time",
+      "artist": "Britney Spears",
+      "year": 1998,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "My Heart Will Go On",
+      "artist": "Céline Dion",
+      "year": 1997,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Can't Help Falling in Love",
+      "artist": "Elvis Presley",
+      "year": 1961,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "My Way",
+      "artist": "Frank Sinatra",
+      "year": 1969,
+      "genres": ["Jazz"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hey Jude",
+      "artist": "The Beatles",
+      "year": 1968,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Respect",
+      "artist": "Aretha Franklin",
+      "year": 1967,
+      "genres": ["Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Jolene",
+      "artist": "Dolly Parton",
+      "year": 1973,
+      "genres": ["Country"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Y.M.C.A.",
+      "artist": "Village People",
+      "year": 1978,
+      "genres": ["Disco"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Stayin' Alive",
+      "artist": "Bee Gees",
+      "year": 1977,
+      "genres": ["Disco"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Billie Jean",
+      "artist": "Michael Jackson",
+      "year": 1983,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Like a Prayer",
+      "artist": "Madonna",
+      "year": 1989,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "The Best",
+      "artist": "Tina Turner",
+      "year": 1989,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Footloose",
+      "artist": "Kenny Loggins",
+      "year": 1984,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wake Me Up Before You Go-Go",
+      "artist": "Wham!",
+      "year": 1984,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sweet Home Alabama",
+      "artist": "Lynyrd Skynyrd",
+      "year": 1974,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Take Me Home, Country Roads",
+      "artist": "John Denver",
+      "year": 1971,
+      "genres": ["Country"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Someone Like You",
+      "artist": "Adele",
+      "year": 2011,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Happy",
+      "artist": "Pharrell Williams",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Man! I Feel Like a Woman!",
+      "artist": "Shania Twain",
+      "year": 1999,
+      "genres": ["Country", "Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I'm Gonna Be (500 Miles)",
+      "artist": "The Proclaimers",
+      "year": 1988,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Never Gonna Give You Up",
+      "artist": "Rick Astley",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "You're the One That I Want",
+      "artist": "John Travolta & Olivia Newton-John",
+      "year": 1978,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "I Will Always Love You",
+      "artist": "Whitney Houston",
+      "year": 1992,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}
