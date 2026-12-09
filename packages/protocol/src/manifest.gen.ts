@@ -58,6 +58,15 @@ export interface Manifest {
    */
   singers: [Singer] | [Singer, Singer];
   capabilities: Capabilities;
+  alignment?: Alignment;
+  /**
+   * The user checked the song and marked it fine (Looks good); new lyrics clear it.
+   */
+  reviewed?: boolean;
+  /**
+   * What the last AI upgrade could not do without failing, e.g. word sync.
+   */
+  warnings?: string[];
   assets: Assets;
   source?: Source;
   quizHints?: QuizHints;
@@ -86,6 +95,17 @@ export interface Capabilities {
   hasPitchMap: boolean;
   hasVideo: boolean;
   videoHasBurnedLyrics: boolean;
+}
+/**
+ * Lyric lines the AI worker tried to word-align, and how many it kept.
+ */
+export interface Alignment {
+  lines: number;
+  aligned: number;
+  /**
+   * How far the whole record moved before its lines were aligned (positive: later).
+   */
+  shiftMs?: number;
 }
 /**
  * Every file in the bundle, keyed by role, with hashes for delta offline sync.
@@ -121,6 +141,19 @@ export interface Source {
    * Original source reference: file path, URL or adapter id.
    */
   reference?: string;
+  /**
+   * Where the lyrics came from.
+   */
+  lyrics?: {
+    /**
+     * e.g. `lrclib`.
+     */
+    provider: string;
+    /**
+     * The provider's record id.
+     */
+    id: string;
+  };
   importedAt?: string;
   updatedAt?: string;
 }

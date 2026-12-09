@@ -74,6 +74,10 @@
           "enum": [0, 1]
         },
         "text": { "type": "string" },
+        "timing": {
+          "description": "Set by AI word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.",
+          "enum": ["word", "line"]
+        },
         "tokens": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/token" } }
       }
     },

@@ -1,0 +1,43 @@
+{
+  "id": "ai-0123456789abcdef",
+  "type": "ai_upgrade",
+  "status": "done",
+  "songId": "01JF8Z5Q4N2V7XK3M9T6R8W0YC",
+  "assets": {
+    "instrumental": {
+      "path": "stems/instrumental.opus",
+      "mimeType": "audio/ogg",
+      "sizeBytes": 12,
+      "sha256": "32528ed2244f2862f45198934d8ad057ab94ee63d928f99c1188aeae20eee65b"
+    },
+    "backing": {
+      "path": "stems/backing.opus",
+      "mimeType": "audio/ogg",
+      "sizeBytes": 7,
+      "sha256": "bc3347de8e8c621f0479a576d6df8611bb864031a3162e8a85c21411ce841637"
+    },
+    "lead": {
+      "path": "stems/lead.opus",
+      "mimeType": "audio/ogg",
+      "sizeBytes": 4,
+      "sha256": "e3456bc1f4d270f4a97933758645fdc21e39642b31ca343c1818f7972ac27906"
+    },
+    "lyrics": {
+      "path": "lyrics.json",
+      "mimeType": "application/json",
+      "sizeBytes": 29,
+      "sha256": "0968eaa38703bd2bb1336f01a90eb84086252dd429301cdfb22119c960f53410"
+    }
+  },
+  "capabilities": {
+    "hasThreeStems": true,
+    "hasTwoStems": false,
+    "hasWordSync": true
+  },
+  "alignment": {
+    "lines": 34,
+    "aligned": 31,
+    "shiftMs": -1400
+  },
+  "warnings": []
+}

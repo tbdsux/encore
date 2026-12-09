@@ -72,6 +72,16 @@
       "items": { "$ref": "#/$defs/singer" }
     },
     "capabilities": { "$ref": "#/$defs/capabilities" },
+    "alignment": { "$ref": "#/$defs/alignment" },
+    "reviewed": {
+      "description": "The user checked the song and marked it fine (Looks good); new lyrics clear it.",
+      "type": "boolean"
+    },
+    "warnings": {
+      "description": "What the last AI upgrade could not do without failing, e.g. word sync.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "assets": { "$ref": "#/$defs/assets" },
     "source": { "$ref": "#/$defs/source" },
     "quizHints": { "$ref": "#/$defs/quizHints" }
@@ -117,6 +127,21 @@
         "hasPitchMap": { "type": "boolean" },
         "hasVideo": { "type": "boolean" },
         "videoHasBurnedLyrics": { "type": "boolean" }
+      }
+    },
+    "alignment": {
+      "title": "Alignment",
+      "description": "Lyric lines the AI worker tried to word-align, and how many it kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lines", "aligned"],
+      "properties": {
+        "lines": { "type": "integer", "minimum": 0 },
+        "aligned": { "type": "integer", "minimum": 0 },
+        "shiftMs": {
+          "description": "How far the whole record moved before its lines were aligned (positive: later).",
+          "type": "integer"
+        }
       }
     },
     "assets": {
@@ -170,6 +195,16 @@
         "reference": {
           "description": "Original source reference: file path, URL or adapter id.",
           "type": "string"
+        },
+        "lyrics": {
+          "description": "Where the lyrics came from.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "id"],
+          "properties": {
+            "provider": { "description": "e.g. `lrclib`.", "type": "string", "minLength": 1 },
+            "id": { "description": "The provider's record id.", "type": "string", "minLength": 1 }
+          }
         },
         "importedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

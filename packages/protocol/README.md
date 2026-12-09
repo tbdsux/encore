@@ -8,6 +8,7 @@ Authoritative contracts shared by every Encore client and the Go core (plan §11
 | `openapi.yaml`          | OpenAPI 3.1 for the `/api/v1` REST endpoints; references the `.ksong` schemas |
 | `asyncapi.yaml`         | AsyncAPI 3.1 for the `/ws/room/:roomId` WebSocket; reuses shapes from OpenAPI |
 | `fixtures/`             | One valid example each (a short word-timed duet), checked by the tests        |
+| `testdata/`             | Cross-language contract cases, e.g. the `Job` the AI worker prints when done  |
 | `src/index.ts`          | `PROTOCOL_VERSION`, reported by `GET /api/v1/system/info`                     |
 | `src/*.gen.ts`          | Generated TypeScript types (committed), re-exported from `src/index.ts`       |
 | `scripts/generate.ts`   | Codegen: `json-schema-to-typescript` and `openapi-typescript`                 |

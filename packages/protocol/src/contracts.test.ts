@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { DiagnosticSeverity, Parser, fromFile } from '@asyncapi/parser';
-import { parse, validate } from '@readme/openapi-parser';
+import { dereference, parse, validate } from '@readme/openapi-parser';
 import addFormats from 'ajv-formats';
 import Ajv2020 from 'ajv/dist/2020';
 
@@ -11,6 +11,7 @@ import pitchFixture from '../fixtures/pitch.json';
 import lyricsSchema from '../schemas/lyrics.schema.json';
 import manifestSchema from '../schemas/manifest.schema.json';
 import pitchSchema from '../schemas/pitch.schema.json';
+import aiUpgradeDone from '../testdata/ai-upgrade-done.json';
 import { PROTOCOL_VERSION } from './index';
 
 const root = `${import.meta.dir}/..`;
@@ -83,5 +84,14 @@ describe('API specs', () => {
     const problems = diagnostics.filter((d) => d.severity <= DiagnosticSeverity.Warning);
     expect(problems.map((d) => `${d.path.join('.')}: ${d.message}`)).toEqual([]);
     expect(document?.info().version().split('.')[0]).toBe(String(PROTOCOL_VERSION));
+  });
+
+  test('ai-upgrade-done testdata is a done Job', async () => {
+    const doc = await dereference(`${root}/openapi.yaml`);
+    const job = 'components' in doc ? doc.components?.schemas?.Job : undefined;
+    const check = ajv.compile(job ?? false); // no Job schema rejects the file
+    check(aiUpgradeDone);
+    expect(check.errors ?? []).toEqual([]);
+    expect(aiUpgradeDone.status).toBe('done');
   });
 });

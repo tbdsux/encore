@@ -24,6 +24,7 @@ tags:
   - name: media
   - name: sync
   - name: jobs
+  - name: catalog
   - name: rooms
   - name: profiles
 
@@ -131,10 +132,44 @@ paths:
     delete:
       operationId: deleteSong
       tags: [songs]
-      summary: Delete a song from the library (host only).
+      summary: Remove a song from the library (host only).
+      description: Moves the song's folder `.ksong` bundle into `.encore-trash` in its music folder, which scans skip, removes it from the library, cancels its jobs and unlinks its catalog entry. Answers 404 for an unknown song and 409 when the song is not a folder bundle.
       responses:
         '204':
-          description: Deleted.
+          description: Removed.
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/review:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    post:
+      operationId: reviewSong
+      tags: [songs]
+      summary: Mark a song's lyrics as checked (Looks good).
+      description: Sets `reviewed` in the bundle's manifest, so the catalog counts the song as ready; new lyrics clear it. Answers 404 for an unknown song and 409 when the song is not a folder `.ksong` bundle.
+      responses:
+        '204':
+          description: Marked reviewed.
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/resync:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    post:
+      operationId: resyncSong
+      tags: [jobs]
+      summary: Align a song's lyrics to its stems again, without separating it again.
+      description: Queues an align-only `ai_upgrade` job at the front of the queue (`AiJobRequest.alignOnly`). With `lyricOffsetMs` (within a minute either way) the song's nudge is set to it first; the job moves the lyrics, and their line-timed source, by the nudge and then resets it to 0. Word-timed lyrics without a source (`lyrics.line.json`) get one from their lines first. Answers 404 for an unknown song, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LyricOffsetUpdate' }
+      responses:
+        '202':
+          description: AI job queued or reprioritized.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
         default: { $ref: '#/components/responses/Problem' }
 
   /songs/{id}/lyrics:
@@ -149,6 +184,39 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Lyrics' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: replaceSongLyrics
+      tags: [songs]
+      summary: Replace a song's lyrics with another LRCLIB record or the user's own `.lrc`.
+      description: The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), `reviewed` is cleared, and an align-only `ai_upgrade` is queued to word-sync them. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker or LRCLIB cannot be reached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LyricsReplace' }
+      responses:
+        '202':
+          description: The lyrics are saved; their AI job, queued or reprioritized.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /songs/{id}/lyrics/candidates:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    get:
+      operationId: listLyricsCandidates
+      tags: [songs]
+      summary: LRCLIB records of the song whose length is within 2 s of its own.
+      description: Answers 404 for an unknown song and 503 when LRCLIB cannot be reached.
+      responses:
+        '200':
+          description: Records, best match first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LyricsCandidateList' }
         default: { $ref: '#/components/responses/Problem' }
 
   /songs/{id}/offset:
@@ -215,12 +283,16 @@ paths:
         in: path
         required: true
         schema: { type: string, minLength: 1 }
+      - name: asset
+        in: query
+        description: '`audio`, or `video`: the picture alone (MP4, at most 720p), played muted beside the audio.'
+        schema: { enum: [audio, video], default: audio }
       - $ref: '#/components/parameters/Range'
     get:
       operationId: proxyLiveStream
       tags: [media]
       summary: Stream resolved online media over the LAN to Stage clients.
-      description: The token is an `OnlineCandidate` id. The server fetches its audio on first use, so the first request can take a few seconds.
+      description: The token is an `OnlineCandidate` id. The server fetches the media on first use, so the first request can take a few seconds (longer for video).
       responses:
         '200': { $ref: '#/components/responses/Media' }
         '206': { $ref: '#/components/responses/PartialMedia' }
@@ -272,14 +344,20 @@ paths:
       operationId: createDownload
       tags: [jobs]
       summary: Save an online track offline. Guests need the host's Allow Guest Downloads toggle.
+      description: The track is saved into the music folder as a `.ksong` bundle with its LRCLIB lyrics. Until the job queue exists the server answers once the song is saved, with a `done` job naming the new song. A track already saved is not downloaded again.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/DownloadRequest' }
       responses:
+        '200':
+          description: The track is already in the library; a `done` job naming its song, with `existing`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
         '202':
-          description: Download job queued.
+          description: Download job, queued or already done.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Job' }
@@ -289,9 +367,62 @@ paths:
     get:
       operationId: listJobs
       tags: [jobs]
+      summary: Recent download and AI jobs, newest first.
+      description: Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Without the AI worker, AI jobs are left out; they wait for a run that has it. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
       responses:
         '200':
           description: Download and AI jobs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs/{id}/cancel:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    post:
+      operationId: cancelJob
+      tags: [jobs]
+      summary: Cancel a queued or running job.
+      description: A running job is stopped and leaves the song as it was. Answers 404 for an unknown job and 409 when it already finished.
+      responses:
+        '200':
+          description: The cancelled job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs/cancel:
+    post:
+      operationId: cancelJobs
+      tags: [jobs]
+      summary: Stop all queued and running jobs, or those of one pack.
+      description: With `pack`, cancels the downloads of the pack's entries and the `ai_upgrade` jobs of their songs. Answers 404 for an unknown pack.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelJobsRequest' }
+      responses:
+        '200':
+          description: The jobs cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /jobs/retry-failed:
+    post:
+      operationId: retryFailedJobs
+      tags: [jobs]
+      summary: Queue every failed job again, with its attempts reset.
+      description: A failed job that a newer job for the same song or catalog entry replaced stays failed, and so do AI jobs while the server has no AI worker.
+      responses:
+        '200':
+          description: The jobs queued again.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/JobList' }
@@ -306,7 +437,8 @@ paths:
     post:
       operationId: upgradeSongNow
       tags: [jobs]
-      summary: Prioritize stem separation and pitch extraction for one song.
+      summary: Prioritize stem separation and lyric word sync for one song.
+      description: Queues an `ai_upgrade` job at the front of the queue, or moves the song's queued one there. Answers 409 when the song is not a folder `.ksong` bundle and 503 when the server has no AI worker.
       responses:
         '202':
           description: AI job queued or reprioritized.
@@ -331,6 +463,165 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AiPolicy' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs:
+    get:
+      operationId: listCatalogPacks
+      tags: [catalog]
+      summary: Curated packs of the song catalog.
+      responses:
+        '200':
+          description: Catalog packs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogPackList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog:
+    get:
+      operationId: searchCatalog
+      tags: [catalog]
+      summary: Catalog songs with their fetch and upgrade status.
+      parameters:
+        - name: q
+          in: query
+          description: Words to match as prefixes of title or artist. Omit it to list by artist, then title.
+          schema: { type: string }
+        - name: pack
+          in: query
+          description: Only songs of this pack (a `CatalogPack` id).
+          schema: { type: string }
+        - name: genre
+          in: query
+          schema: { type: string }
+        - name: decade
+          in: query
+          schema: { $ref: './schemas/manifest.schema.json#/properties/decade' }
+        - name: duet
+          in: query
+          description: Only duets.
+          schema: { type: boolean }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/CatalogStatus' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        '200':
+          description: Matching catalog entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogEntryList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/more:
+    get:
+      operationId: searchCatalogMore
+      tags: [catalog]
+      summary: Songs outside the catalog that LRCLIB has synced lyrics for.
+      description: Answers 400 for an empty `q` and 503 when LRCLIB is unreachable.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Free text, e.g. title and artist.
+          schema: { type: string, minLength: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: LRCLIB records, best match first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogMoreList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/entries:
+    post:
+      operationId: createCatalogEntry
+      tags: [catalog]
+      summary: Add a song from `/catalog/more` to the catalog and fetch it.
+      description: The entry joins pack `mine` with `user` set, and its fetch is queued. Answers 404 for an unknown LRCLIB record and 503 when the server has no yt-dlp or no music folder, or LRCLIB cannot be reached.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogEntryCreate' }
+      responses:
+        '200':
+          description: The catalog already has the song (same artist and title); its entry.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogEntry' }
+        '201':
+          description: The new entry, queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogEntry' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/{id}/fetch:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    post:
+      operationId: fetchCatalogEntry
+      tags: [catalog]
+      summary: Fetch a catalog song into the music folder.
+      description: Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle and then queues its `ai_upgrade`. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CatalogFetch' }
+      responses:
+        '202':
+          description: The entry's queued or running download job; when the entry already has a song, the song's queued or running `ai_upgrade` job, or a `done` job naming the song.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/{id}/candidates:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    get:
+      operationId: listCatalogCandidates
+      tags: [catalog]
+      summary: Other uploads of a catalog song, to pick instead of the one it was fetched from.
+      description: The uploads the fetch ranked for the song's synced lyrics, best first, without the one its song came from. Answers 404 for an unknown entry and 503 when the server has no yt-dlp or LRCLIB cannot be reached.
+      responses:
+        '200':
+          description: Uploads, best first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnlineCandidateList' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /catalog/packs/{pack}/fetch:
+    parameters:
+      - name: pack
+        in: path
+        required: true
+        schema: { type: string, minLength: 1 }
+    post:
+      operationId: fetchCatalogPack
+      tags: [catalog]
+      summary: Fetch every song of a catalog pack.
+      description: Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
+      responses:
+        '202':
+          description: The jobs queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobList' }
         default: { $ref: '#/components/responses/Problem' }
 
   /rooms:
@@ -506,10 +797,23 @@ components:
             ]
           properties:
             ytDlpAvailable: { type: boolean }
-            aiWorkerOnline: { type: boolean }
+            aiWorkerOnline: { type: boolean, description: aiWorker.state is ready }
             lrclibMirrorReady: { type: boolean }
             hostPinEnabled: { type: boolean }
             guestDownloadsAllowed: { type: boolean }
+        aiWorker:
+          type: object
+          additionalProperties: false
+          required: [state]
+          properties:
+            state: { type: string, enum: ['off', checking, ready, broken] }
+            device: { type: string, description: 'cuda, mps or cpu' }
+            error: { type: string, description: One sentence for the user when broken. }
+            modelsMissing:
+              type: boolean
+              description: The first job downloads the models (about 2.8 GB).
+        ytDlpVersion: { type: string }
+        musicFolder: { type: boolean, description: A music folder is set and reachable. }
 
     HostPinRequest:
       type: object
@@ -555,6 +859,50 @@ components:
         durationMs: { type: integer, minimum: 0 }
         thumbnailUrl: { type: string, format: uri }
         hasSyncedLyrics: { type: boolean, description: 'An LRCLIB synced-lyrics match exists.' }
+        karaokeVideo:
+          type: boolean
+          description: Found in `karaoke` mode. The video shows its own lyrics, so clients play it (`/live/proxy/{id}?asset=video`) and hide their text lyrics.
+
+    OnlineCandidateList:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: '#/components/schemas/OnlineCandidate' } }
+
+    LyricsCandidate:
+      description: An LRCLIB record of a library song.
+      type: object
+      additionalProperties: false
+      required: [lrclibId, durationMs, lines, hasWordSync, current]
+      properties:
+        lrclibId: { type: string, description: 'LRCLIB record id.' }
+        album: { type: string }
+        durationMs: { type: integer, minimum: 0 }
+        lines: { type: integer, minimum: 0, description: 'Timed lines in the record.' }
+        hasWordSync: { type: boolean, description: 'The record has word-timed lyrics.' }
+        current: { type: boolean, description: "The song's lyrics came from this record." }
+
+    LyricsCandidateList:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: '#/components/schemas/LyricsCandidate' } }
+
+    LyricsReplace:
+      description: An LRCLIB record (a `LyricsCandidate` lrclibId) or the text of an `.lrc` file.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [lrclibId]
+          properties:
+            lrclibId: { type: string, pattern: '^[0-9]+$' }
+        - type: object
+          additionalProperties: false
+          required: [lrc]
+          properties:
+            lrc: { type: string, minLength: 1 }
 
     LyricOffsetUpdate:
       type: object
@@ -598,6 +946,9 @@ components:
             format: uri,
             description: 'Online media URL, e.g. an OnlineCandidate url.',
           }
+        karaokeVideo:
+          type: boolean
+          description: Save the video too, as a karaoke video that shows the lyrics (`videoHasBurnedLyrics`).
 
     Job:
       type: object
@@ -606,10 +957,32 @@ components:
       properties:
         id: { type: string }
         type: { enum: [offline_download, ai_upgrade] }
-        status: { enum: [queued, paused_party_active, running, done, failed] }
+        status: { enum: [queued, paused_party_active, running, done, failed, cancelled] }
         songId: { $ref: '#/components/schemas/SongId' }
+        catalogId:
+          type: string
+          description: The catalog entry an `offline_download` job fetches.
         progress: { type: number, minimum: 0, maximum: 1 }
-        error: { type: string }
+        error: { type: string, description: 'Why the job failed or, while queued, why it waits.' }
+        createdAt: { type: string, format: date-time }
+        startedAt:
+          type: string
+          format: date-time
+          description: When the job last started running.
+        finishedAt:
+          type: string
+          format: date-time
+          description: When a done, failed or cancelled job ended.
+        attempts:
+          type: integer
+          minimum: 0
+          description: Times the job started since it was queued or retried.
+        existing:
+          type: boolean
+          description: Set on the `done` job Save Offline answers when the track was already in the library.
+        resync:
+          type: boolean
+          description: Set on an `ai_upgrade` that re-syncs the lyrics with the song's existing stems instead of splitting it.
         assets:
           description: Files a done `ai_upgrade` job wrote into the bundle, for the core to merge into its manifest.
           $ref: './schemas/manifest.schema.json#/$defs/assets'
@@ -620,6 +993,44 @@ components:
           properties:
             hasThreeStems: { type: boolean }
             hasTwoStems: { type: boolean }
+            hasWordSync: { type: boolean }
+        alignment:
+          description: Set by a done `ai_upgrade` job whose lyrics were aligned.
+          $ref: './schemas/manifest.schema.json#/$defs/alignment'
+        warnings:
+          description: Set by a done `ai_upgrade` job, for the manifest's `warnings`; empty when nothing went wrong.
+          type: array
+          items: { type: string, minLength: 1 }
+
+    AiJobRequest:
+      description: |
+        What `core/ai` sends the AI worker on stdin for one `ai_upgrade` job (workers/ai-separator/README.md); the worker prints a `Job` on stdout.
+        The worker word-aligns the bundle's line-timed source lyrics (`lyrics.line.json`, kept beside `lyrics.json`) and writes `lyrics.json`.
+      type: object
+      additionalProperties: false
+      required: [id, songId, bundlePath]
+      properties:
+        id: { type: string, minLength: 1, description: The `jobs` row id. }
+        songId: { $ref: '#/components/schemas/SongId' }
+        bundlePath:
+          type: string
+          minLength: 1
+          description: Absolute path of the folder bundle as the worker sees it.
+        lyricOffsetMs:
+          type: integer
+          description: The song's lyric nudge; every source stamp moves by it before aligning. The worker leaves `lyrics.line.json` as it is; after a job that aligned, `core/ai` moves it by the nudge and resets the nudge to 0.
+        alignOnly:
+          type: boolean
+          description: A re-sync. Reuse the stems and only align the lyrics again; a word-timed `lyrics.json` without `lyrics.line.json` first gives its line timing as the source.
+
+    CancelJobsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        pack:
+          type: string
+          minLength: 1
+          description: Only the jobs of this pack's entries (a `CatalogPack` id).
 
     JobList:
       type: object
@@ -627,6 +1038,129 @@ components:
       required: [jobs]
       properties:
         jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
+
+    CatalogPack:
+      type: object
+      additionalProperties: false
+      required: [id, title, description, count]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        count: { type: integer, minimum: 0, description: 'Songs in the pack.' }
+
+    CatalogPackList:
+      type: object
+      additionalProperties: false
+      required: [packs]
+      properties:
+        packs: { type: array, items: { $ref: '#/components/schemas/CatalogPack' } }
+
+    CatalogStatus:
+      description: |
+        Where a catalog song stands:
+        - `new`: never fetched, or its fetch was cancelled.
+        - `queued`, `fetching`: its `offline_download` job is queued or running, also one replacing its song with an upload the user picked (`songId` is the song until it is replaced).
+        - `unavailable`: no synced lyrics or no matching upload was found (`error` says which); fetching may be retried.
+        - `failed`: the fetch broke otherwise (`error`); fetching retries.
+        - `in_library`: a song is linked but has no stems and no `ai_upgrade` job is queued or running (no AI worker, the upgrade was cancelled, or it failed: `error` holds why).
+        - `upgrading`: an `ai_upgrade` job for its song is queued or running.
+        - `ready`: the song has stems and, when it has lyrics, word sync that kept at least 80% of the lines.
+        - `needs_review`: the song has stems but no word sync, or word sync kept under 80% of the lines.
+      enum: [new, queued, fetching, unavailable, failed, in_library, upgrading, ready, needs_review]
+
+    CatalogEntry:
+      type: object
+      additionalProperties: false
+      required: [id, title, artist, genres, duet, packs, status]
+      properties:
+        id:
+          type: string
+          description: Slug of artist and title, stable across packs and releases.
+        title: { type: string }
+        artist: { type: string }
+        year: { type: integer, minimum: 0 }
+        decade: { $ref: './schemas/manifest.schema.json#/properties/decade' }
+        genres: { type: array, items: { type: string } }
+        language: { type: string, pattern: '^[a-z]{2}$', description: 'ISO 639-1 code, e.g. `en`.' }
+        duet: { type: boolean }
+        packs:
+          type: array
+          items: { type: string }
+          description: Ids of the packs the song is in.
+        user:
+          type: boolean
+          description: Added by the user from `/catalog/more`; such entries are in pack `mine`.
+        status: { $ref: '#/components/schemas/CatalogStatus' }
+        songId: { $ref: '#/components/schemas/SongId' }
+        error:
+          type: string
+          description: Why the last fetch or upgrade found nothing or failed; for a song, why an upload picked to replace it could not, until the next fetch.
+        capabilities:
+          description: The linked song's manifest capabilities.
+          $ref: './schemas/manifest.schema.json#/$defs/capabilities'
+        alignment:
+          description: The linked song's lyric alignment.
+          $ref: './schemas/manifest.schema.json#/$defs/alignment'
+        durationMs: { type: integer, minimum: 1, description: "The linked song's length." }
+        job:
+          description: The entry's queued or running job, its `offline_download`, else its song's `ai_upgrade`.
+          type: object
+          additionalProperties: false
+          required: [status, ahead]
+          properties:
+            status: { enum: [queued, running] }
+            ahead:
+              type: integer
+              minimum: 0
+              description: Jobs of the same type that run before it, the running one included.
+            startedAt: { type: string, format: date-time }
+
+    CatalogEntryList:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries: { type: array, items: { $ref: '#/components/schemas/CatalogEntry' } }
+
+    CatalogFetch:
+      type: object
+      additionalProperties: false
+      properties:
+        videoId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{11}$'
+          description: A YouTube video id, from `/catalog/{id}/candidates` or a pasted link.
+
+    CatalogEntryCreate:
+      type: object
+      additionalProperties: false
+      required: [lrclibId]
+      properties:
+        lrclibId: { type: string, pattern: '^[0-9]+$', description: 'A `CatalogMore` lrclibId.' }
+
+    CatalogMore:
+      description: A song LRCLIB has synced lyrics for.
+      type: object
+      additionalProperties: false
+      required: [lrclibId, title, artist, durationMs, hasWordSync]
+      properties:
+        lrclibId: { type: string, description: 'LRCLIB record id.' }
+        title: { type: string }
+        artist: { type: string }
+        album: { type: string }
+        durationMs: { type: integer, minimum: 0 }
+        hasWordSync: { type: boolean, description: 'The record has word-timed lyrics.' }
+        catalogId:
+          type: string
+          description: The catalog entry of this song, when it already is one.
+
+    CatalogMoreList:
+      type: object
+      additionalProperties: false
+      required: [results]
+      properties:
+        results: { type: array, items: { $ref: '#/components/schemas/CatalogMore' } }
 
     AiPolicy:
       type: object
