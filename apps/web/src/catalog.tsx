@@ -15,12 +15,18 @@ import {
   catalogPacksQuery,
   catalogQuery,
   type CatalogStatus,
+  createCatalogPack,
+  deleteCatalogPack,
+  exportUrl,
   fetchCatalogEntry,
   fetchCatalogPack,
+  importCatalogPack,
   isActive,
   type Job,
   jobsQuery,
+  renameCatalogPack,
   retryFailed,
+  setInPack,
   songQuery,
   type SystemInfo,
   systemInfoQuery,
@@ -235,6 +241,130 @@ function GetPackDialog({
   );
 }
 
+/**
+ * Asks for a pack title, then makes a pack of the user's own with it, or renames `pack`, and
+ * hands the pack to `onDone`.
+ */
+function PackTitleDialog({
+  pack,
+  onDone,
+}: {
+  pack?: CatalogPack;
+  onDone: (pack: CatalogPack) => void;
+}) {
+  const [title, setTitle] = useState(pack?.title ?? '');
+  const toast = useToast();
+  const make = useMutation({
+    mutationFn: () =>
+      pack ? renameCatalogPack(pack.id, title.trim()) : createCatalogPack(title.trim()),
+    onSuccess: onDone,
+    onError: (error) =>
+      toast.add({
+        title: pack ? 'Couldn’t rename this pack' : 'Couldn’t make this pack',
+        description: error.message,
+      }),
+  });
+  return (
+    <DialogContent
+      title={pack ? `Rename ${pack.title}` : 'New pack'}
+      description={pack ? undefined : 'Name it, then put catalog songs in it.'}
+    >
+      <form
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          make.mutate();
+        }}
+      >
+        <input
+          type="text"
+          aria-label="Pack title"
+          placeholder="Friday night"
+          maxLength={60}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          className={cn(
+            'h-10 w-full rounded-full border border-line-strong bg-surface-sunken px-4 text-md placeholder:text-fg-muted',
+            focusRing,
+          )}
+        />
+        <div className="flex justify-end gap-2">
+          <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
+          <Button type="submit" disabled={!title.trim() || make.isPending}>
+            {pack ? 'Rename' : 'Make pack'}
+          </Button>
+        </div>
+      </form>
+    </DialogContent>
+  );
+}
+
+/** The packs the user made, each a toggle that puts `entry` in it or takes it out. */
+function PacksDialog({
+  entry,
+  packs,
+  onChange,
+}: {
+  entry: CatalogEntry;
+  packs: CatalogPack[];
+  onChange: () => Promise<unknown>;
+}) {
+  const [inPacks, setInPacks] = useState(() => new Set(entry.packs));
+  const toast = useToast();
+  const toggle = useMutation({
+    mutationFn: ({ pack, on }: { pack: string; on: boolean }) => setInPack(pack, entry.id, on),
+    onSuccess: (_, { pack, on }) =>
+      setInPacks((was) => {
+        const next = new Set(was);
+        if (on) next.add(pack);
+        else next.delete(pack);
+        return next;
+      }),
+    // Not awaited: the next toggle need not wait for the lists to reload.
+    onSettled: () => void onChange(),
+    onError: (error) =>
+      toast.add({ title: 'Couldn’t change the pack', description: error.message }),
+  });
+  return (
+    <DialogContent title={entry.title} description="Pick the packs of yours this song is in.">
+      <div className="flex flex-wrap gap-1.5">
+        {packs.map((p) => {
+          const on = inPacks.has(p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={on}
+              disabled={toggle.isPending}
+              onClick={() => toggle.mutate({ pack: p.id, on: !on })}
+              className={pill(on)}
+            >
+              {p.title}
+            </button>
+          );
+        })}
+      </div>
+    </DialogContent>
+  );
+}
+
+/** Asks before deleting a pack the user made. */
+function DeletePackDialog({ pack, onDelete }: { pack: CatalogPack; onDelete: () => void }) {
+  return (
+    <DialogContent
+      title={`Delete ${pack.title}?`}
+      description="Its songs stay in your library and in their other packs."
+    >
+      <div className="flex justify-end gap-2">
+        <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
+        <DialogClose render={<Button />} onClick={onDelete}>
+          Delete
+        </DialogClose>
+      </div>
+    </DialogContent>
+  );
+}
+
 /** The badges a catalog row shows. */
 export function entryBadges(entry: CatalogEntry): string[] {
   const caps = entry.capabilities;
@@ -384,16 +514,18 @@ const row =
 
 /**
  * Songs LRCLIB has synced lyrics for that match `q`, beyond the catalog. Get adds one to the
- * catalog and fetches it (`onGot`); one the catalog already has offers to show its entry
- * (`onShow`). `noGet` says why nothing can be fetched.
+ * catalog, and to `pack` (one the user made) when set, and fetches it (`onGot`); one the catalog
+ * already has offers to show its entry (`onShow`). `noGet` says why nothing can be fetched.
  */
 function MoreSongs({
   q,
+  pack,
   noGet,
   onShow,
   onGot,
 }: {
   q: string;
+  pack?: string;
   noGet?: string;
   onShow: (title: string) => void;
   onGot: (entry: CatalogEntry) => void;
@@ -403,6 +535,7 @@ function MoreSongs({
   const get = useMutation({
     mutationFn: async (lrclibId: string) => {
       const entry = await addCatalogEntry(lrclibId);
+      if (pack) await setInPack(pack, entry.id, true);
       // Adding a song the catalog already had does not fetch it.
       if (gettable(entry.status)) await fetchCatalogEntry(entry.id);
       return entry;
@@ -490,7 +623,7 @@ export function CatalogPanel({
   onChooseFolder?: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [pack, setPack] = useState<string>();
+  const [chosenPack, setPack] = useState<string>();
   const [status, setStatus] = useState<CatalogStatus>();
   // LRCLIB is searched once typing pauses.
   const moreQuery = useDebounced(query.trim(), 300);
@@ -503,6 +636,8 @@ export function CatalogPanel({
     if (scroller.current) scroller.current.scrollTop = 0;
   };
   const packs = useQuery(catalogPacksQuery);
+  // A pack that went (deleted, or My songs emptied) shows All again.
+  const pack = packs.data?.some((p) => p.id === chosenPack) === false ? undefined : chosenPack;
   const entries = useQuery({
     ...catalogQuery({ q: query, pack, status }),
     placeholderData: keepPreviousData,
@@ -539,6 +674,11 @@ export function CatalogPanel({
     return entry?.title ?? 'a song';
   };
   const [confirmPack, setConfirmPack] = useState(false);
+  // The title dialog: making a pack, or renaming the one shown.
+  const [titling, setTitling] = useState<'new' | 'rename'>();
+  const importFile = useRef<HTMLInputElement>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [packsFor, setPacksFor] = useState<CatalogEntry>();
   // Songs the catalog fetches and upgrades change the library: refresh what the app holds of them.
   const seen = useRef(new Map<string, string>());
   useEffect(() => {
@@ -588,6 +728,38 @@ export function CatalogPanel({
     onSettled: refresh,
     onError: failed('Couldn’t retry the failed jobs'),
   });
+  /** Shows a pack of the user's just made, renamed or imported, listed before the packs reload. */
+  const showPack = (made: CatalogPack) => {
+    queryClient.setQueryData(catalogPacksQuery.queryKey, (was = []) =>
+      was.some((p) => p.id === made.id)
+        ? was.map((p) => (p.id === made.id ? made : p))
+        : [...was, made],
+    );
+    setPack(made.id);
+    void refresh();
+  };
+  const importPack = useMutation({
+    mutationFn: async (file: File) => importCatalogPack(await file.text()),
+    onSuccess: (made) => {
+      showPack(made);
+      toast.add({
+        title: `Imported ${made.title}`,
+        description: `${made.count} ${made.count === 1 ? 'song' : 'songs'}`,
+      });
+    },
+    onError: failed('Couldn’t import this pack'),
+  });
+  const remove = useMutation({
+    mutationFn: ({ from, id }: { from: string; id: string }) => setInPack(from, id, false),
+    onSettled: refresh,
+    onError: failed('Couldn’t remove this song'),
+  });
+  const deletePack = useMutation({
+    mutationFn: (id: string) => deleteCatalogPack(id),
+    onSuccess: () => setPack(undefined),
+    onSettled: refresh,
+    onError: failed('Couldn’t delete this pack'),
+  });
   const add = useMutation({
     mutationFn: (songId: string) => queryClient.fetchQuery(songQuery(songId)),
     onSuccess: onAdd,
@@ -597,6 +769,10 @@ export function CatalogPanel({
   const list = entries.data ?? [];
   const filtered = pack !== undefined || status !== undefined;
   const packInfo = packs.data?.find((p) => p.id === pack);
+  const userPacks = packs.data?.filter((p) => p.user) ?? [];
+  const userPack = packInfo?.user ? packInfo : undefined;
+  // Packs whose songs the user can take out: those they made, and My songs.
+  const ownPack = userPack ?? (packInfo?.id === 'mine' ? packInfo : undefined);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -665,8 +841,50 @@ export function CatalogPanel({
               <span className="ml-1.5 tabular-nums opacity-70">{p.count}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setTitling('new')}
+            className={cn(pill(false), 'flex items-center gap-1 border-dashed')}
+          >
+            <PlusIcon className="size-4" />
+            New pack
+          </button>
+          <button
+            type="button"
+            disabled={importPack.isPending}
+            onClick={() => importFile.current?.click()}
+            className={cn(pill(false), 'border-dashed')}
+          >
+            Import pack
+          </button>
+          <input
+            ref={importFile}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            aria-label="Pack file"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = ''; // so choosing the same file again is a change too
+              if (file) importPack.mutate(file);
+            }}
+          />
+          <Dialog
+            open={titling !== undefined}
+            onOpenChange={(open) => !open && setTitling(undefined)}
+          >
+            {titling && (
+              <PackTitleDialog
+                pack={titling === 'rename' ? userPack : undefined}
+                onDone={(made) => {
+                  setTitling(undefined);
+                  showPack(made);
+                }}
+              />
+            )}
+          </Dialog>
         </fieldset>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <fieldset className="flex min-w-0 gap-1.5">
             <legend className="sr-only">Status</legend>
             {STATUS_FILTERS.map(({ label, value }) => (
@@ -694,6 +912,38 @@ export function CatalogPanel({
               Get pack
             </Button>
           )}
+          {userPack && (
+            <Button size="sm" variant="ghost" onClick={() => setTitling('rename')}>
+              Rename
+            </Button>
+          )}
+          {ownPack && (
+            <Button
+              size="sm"
+              variant="ghost"
+              nativeButton={false}
+              render={
+                <a href={exportUrl(ownPack.id)} download aria-label={`Export ${ownPack.title}`} />
+              }
+            >
+              Export
+            </Button>
+          )}
+          {userPack && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={deletePack.isPending}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Delete pack
+            </Button>
+          )}
+          <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+            {userPack && (
+              <DeletePackDialog pack={userPack} onDelete={() => deletePack.mutate(userPack.id)} />
+            )}
+          </Dialog>
           <Dialog open={confirmPack} onOpenChange={setConfirmPack}>
             {packInfo && (
               <GetPackDialog
@@ -833,6 +1083,27 @@ export function CatalogPanel({
                           Cancel
                         </Button>
                       )}
+                      {ownPack && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Remove ${entry.title} from ${ownPack.title}`}
+                          disabled={remove.isPending && remove.variables.id === entry.id}
+                          onClick={() => remove.mutate({ from: ownPack.id, id: entry.id })}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                      {userPacks.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Packs for ${entry.title}`}
+                          onClick={() => setPacksFor(entry)}
+                        >
+                          Packs…
+                        </Button>
+                      )}
                       {/* An entry whose search found no upload, or broke, takes one the user picks. */}
                       {(songId || entry.status === 'unavailable' || entry.status === 'failed') && (
                         <SongOptions entry={entry} songId={songId} />
@@ -851,22 +1122,33 @@ export function CatalogPanel({
                 ? entries.error.message
                 : query.trim()
                   ? `Nothing in the catalog matches “${query.trim()}”.`
-                  : filtered
-                    ? 'No catalog songs match these filters.'
-                    : 'The catalog is empty.'}
+                  : userPack && !status
+                    ? `${userPack.title} is empty. Search for a song to get it into this pack, or pick All and use a song’s Packs… button.`
+                    : filtered
+                      ? 'No catalog songs match these filters.'
+                      : 'The catalog is empty.'}
           </p>
         )}
         {moreQuery.length >= 2 && (
           <MoreSongs
             q={moreQuery}
+            pack={userPack?.id}
             noGet={noGet}
             onShow={show}
             onGot={(entry) => {
-              show(entry.title);
+              // A song got into the pack shown is listed in it: keep the pack.
+              if (userPack) setQuery(entry.title);
+              else show(entry.title);
               void refresh();
             }}
           />
         )}
+        <Dialog
+          open={packsFor !== undefined}
+          onOpenChange={(open) => !open && setPacksFor(undefined)}
+        >
+          {packsFor && <PacksDialog entry={packsFor} packs={userPacks} onChange={refresh} />}
+        </Dialog>
       </div>
     </div>
   );

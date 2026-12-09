@@ -72,7 +72,7 @@ function renderWith(
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(catalogPacksQuery.queryKey, packs);
   client.setQueryData(catalogQuery().queryKey, entries);
-  client.setQueryData(catalogQuery({ pack: 'classics' }).queryKey, entries);
+  for (const p of packs) client.setQueryData(catalogQuery({ pack: p.id }).queryKey, entries);
   client.setQueryData(systemInfoQuery.queryKey, server);
   client.setQueryData(jobsQuery.queryKey, jobs);
   client.setQueryData(songQuery('s-split').queryKey, {
@@ -588,6 +588,156 @@ test('a Mine pill appears once the user has added songs', () => {
   unmount();
   renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), [], [], [classics, mine]);
   expect(has(/^My songs\b/)).toBe(true);
+});
+
+test('New pack makes a pack and shows it; Packs… puts a song in a pack of yours or takes it out', async () => {
+  const party: CatalogPack = {
+    id: 'pack-1',
+    title: 'Party',
+    description: '',
+    count: 0,
+    user: true,
+  };
+  const { unmount } = renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), [entry('new')]);
+  expect(has('Packs for Song new')).toBe(false); // no pack of the user's yet
+
+  fireEvent.click(screen.getByRole('button', { name: 'New pack' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'New pack' }));
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Pack title' }), {
+    target: { value: ' Party ' },
+  });
+  const made = await posting(party, async () => {
+    fireEvent.click(dialog.getByRole('button', { name: 'Make pack' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Party/ })).toBeTruthy());
+  });
+  expect(made).toEqual([['/catalog/packs', { body: { title: 'Party' } }]] as never);
+  unmount();
+
+  renderWith(
+    <CatalogPanel onAdd={() => {}} />,
+    serverInfo(),
+    [entry('new')],
+    [],
+    [classics, party],
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Packs for Song new' }));
+  const packs = within(await screen.findByRole('dialog', { name: 'Song new' }));
+  const toggle = packs.getByRole('button', { name: 'Party' });
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  const put = spyOn(api, 'PUT').mockResolvedValue({ response: new Response() } as never);
+  const del = spyOn(api, 'DELETE').mockResolvedValue({ response: new Response() } as never);
+  const get = spyOn(api, 'GET').mockResolvedValue({ response: new Response() } as never);
+  try {
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('false'));
+    const params = { params: { path: { pack: 'pack-1', id: 'song-new' } } };
+    expect([put.mock.calls, del.mock.calls]).toEqual([
+      [['/catalog/packs/{pack}/entries/{id}', params]],
+      [['/catalog/packs/{pack}/entries/{id}', params]],
+    ] as never);
+  } finally {
+    put.mockRestore();
+    del.mockRestore();
+    get.mockRestore();
+  }
+});
+
+test('a pack of yours can be renamed, exported, and have songs removed; My songs can be exported and emptied', async () => {
+  const party: CatalogPack = {
+    id: 'pack-1',
+    title: 'Party',
+    description: '',
+    count: 1,
+    user: true,
+  };
+  const mine: CatalogPack = { id: 'mine', title: 'My songs', description: '', count: 1 };
+  renderWith(
+    <CatalogPanel onAdd={() => {}} />,
+    serverInfo(),
+    [entry('new')],
+    [],
+    [classics, mine, party],
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^Karaoke Classics/ }));
+  // A curated pack: nothing to rename, export or remove.
+  expect(
+    ['Rename', /^Export/, 'Delete pack', 'Remove Song new from Karaoke Classics'].map(has),
+  ).toEqual([false, false, false, false]);
+
+  fireEvent.click(screen.getByRole('button', { name: /^My songs/ }));
+  expect([has('Rename'), has('Delete pack'), has('Remove Song new from My songs')]).toEqual([
+    false,
+    false,
+    true,
+  ]);
+  expect(screen.getByRole('button', { name: /^Export / }).getAttribute('href')).toBe(
+    '/api/v1/catalog/packs/mine/export',
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: /^Party/ }));
+  const link = screen.getByRole('button', { name: /^Export / });
+  expect([link.getAttribute('href'), link.hasAttribute('download')]).toEqual([
+    '/api/v1/catalog/packs/pack-1/export',
+    true,
+  ]);
+
+  const del = spyOn(api, 'DELETE').mockResolvedValue({ response: new Response() } as never);
+  const patch = spyOn(api, 'PATCH').mockResolvedValue({
+    data: { ...party, title: 'Friday' },
+    response: new Response(),
+  } as never);
+  const get = spyOn(api, 'GET').mockResolvedValue({ response: new Response() } as never);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Song new from Party' }));
+    await waitFor(() => expect(del).toHaveBeenCalled());
+    expect(del.mock.calls).toEqual([
+      [
+        '/catalog/packs/{pack}/entries/{id}',
+        { params: { path: { pack: 'pack-1', id: 'song-new' } } },
+      ],
+    ] as never);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Rename Party' }));
+    const field = dialog.getByRole('textbox', { name: 'Pack title' });
+    expect(field).toHaveProperty('value', 'Party');
+    fireEvent.change(field, { target: { value: 'Friday ' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Friday/ })).toBeTruthy());
+    expect(patch.mock.calls).toEqual([
+      [
+        '/catalog/packs/{pack}',
+        { params: { path: { pack: 'pack-1' } }, body: { title: 'Friday' } },
+      ],
+    ] as never);
+  } finally {
+    del.mockRestore();
+    patch.mockRestore();
+    get.mockRestore();
+  }
+});
+
+test('Import pack sends a pack file and shows the pack; a file that is not JSON is turned down', async () => {
+  const imported: CatalogPack = {
+    id: 'pack-2',
+    title: 'Imported',
+    description: '',
+    count: 2,
+    user: true,
+  };
+  renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo());
+  const input = screen.getByLabelText('Pack file');
+  const file = { title: 'Imported', songs: [{ title: 'T', artist: 'A' }] };
+  const calls = await posting(imported, async () => {
+    fireEvent.change(input, { target: { files: [new File(['not json'], 'bad.json')] } });
+    expect(await screen.findByText('This file is not a pack: it is not JSON.')).toBeTruthy();
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(file)], 'pack.json')] } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Imported/ })).toBeTruthy());
+  });
+  expect(calls).toEqual([['/catalog/packs/import', { body: file }]] as never);
+  expect(screen.getByText('Imported Imported')).toBeTruthy();
 });
 
 // Invented songs; lengths are made up.

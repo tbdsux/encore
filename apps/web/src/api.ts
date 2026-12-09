@@ -114,13 +114,14 @@ export const savedTitle = (job: Job) =>
 
 export type CatalogEntry = components['schemas']['CatalogEntry'];
 export type CatalogPack = components['schemas']['CatalogPack'];
+export type CatalogPackFile = components['schemas']['CatalogPackFile'];
 export type CatalogStatus = components['schemas']['CatalogStatus'];
 export type Job = components['schemas']['Job'];
 
 /** Narrows the catalog (`GET /catalog`): words of `q`, one pack, one status. */
 export type CatalogFilter = { q?: string; pack?: string; status?: CatalogStatus };
 
-/** The catalog's curated packs. */
+/** The catalog's packs: curated, then the user's own. */
 export const catalogPacksQuery = queryOptions({
   queryKey: ['catalog', 'packs'],
   queryFn: async () => {
@@ -283,6 +284,66 @@ export async function replaceLyrics(
   });
   if (!data) throw new Error(error?.detail ?? 'Could not replace the lyrics.');
   return data;
+}
+
+/** Makes an empty pack of the user's own; resolves with it. */
+export async function createCatalogPack(title: string, client = api): Promise<CatalogPack> {
+  const { data, error } = await client.POST('/catalog/packs', { body: { title } });
+  if (!data) throw new Error(error?.detail ?? 'Could not make this pack.');
+  return data;
+}
+
+/** Renames a pack the user made; resolves with it. */
+export async function renameCatalogPack(
+  pack: string,
+  title: string,
+  client = api,
+): Promise<CatalogPack> {
+  const { data, error } = await client.PATCH('/catalog/packs/{pack}', {
+    params: { path: { pack } },
+    body: { title },
+  });
+  if (!data) throw new Error(error?.detail ?? 'Could not rename this pack.');
+  return data;
+}
+
+/** Makes a pack of the user's own from the text of a pack file; resolves with it. */
+export async function importCatalogPack(text: string, client = api): Promise<CatalogPack> {
+  let body: CatalogPackFile;
+  try {
+    body = JSON.parse(text) as CatalogPackFile; // the server checks the rest
+  } catch {
+    throw new Error('This file is not a pack: it is not JSON.');
+  }
+  const { data, error } = await client.POST('/catalog/packs/import', { body });
+  if (!data) throw new Error(error?.detail ?? 'Could not import this pack.');
+  return data;
+}
+
+/** Where one of the user's packs downloads as a pack file. */
+export const exportUrl = (pack: string) =>
+  `/api/v1/catalog/packs/${encodeURIComponent(pack)}/export`;
+
+/** Deletes a pack the user made; its songs stay in their other packs and the library. */
+export async function deleteCatalogPack(pack: string, client = api): Promise<void> {
+  const { error, response } = await client.DELETE('/catalog/packs/{pack}', {
+    params: { path: { pack } },
+  });
+  if (!response.ok) throw new Error(error?.detail ?? 'Could not delete this pack.');
+}
+
+/** Puts a catalog song in a pack the user made (`inPack`), or takes it out of one, or of `mine`. */
+export async function setInPack(
+  pack: string,
+  id: string,
+  inPack: boolean,
+  client = api,
+): Promise<void> {
+  const params = { path: { pack, id } };
+  const { error, response } = inPack
+    ? await client.PUT('/catalog/packs/{pack}/entries/{id}', { params })
+    : await client.DELETE('/catalog/packs/{pack}/entries/{id}', { params });
+  if (!response.ok) throw new Error(error?.detail ?? 'Could not change this pack.');
 }
 
 /** Fetches every song of a catalog pack not yet in the library; resolves with the jobs queued. */
