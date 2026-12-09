@@ -40,7 +40,7 @@ Versions are pinned in [mise.toml](mise.toml). With [mise](https://mise.jdx.dev)
 - Bun 1.4 and Node.js 24 (JS/TS tooling)
 - Go 1.27 and [golangci-lint](https://golangci-lint.run) 2 (core, server, desktop)
 - uv 0.13 and Python 3.14 (AI worker only; `uv sync` installs that Python if missing)
-- Optional, for the Go server: [ffmpeg](https://ffmpeg.org) (its `ffprobe` reads your music folder) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (online search and playback), both on `PATH`
+- Optional, for the Go server and the desktop app: [ffmpeg](https://ffmpeg.org) (its `ffprobe` reads your music folder) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (online search, playback and the Catalog), both on `PATH` or in Homebrew's folders (`brew install ffmpeg yt-dlp`), and the AI worker (`bun run worker:install`, [below](#stems-and-word-sync-the-ai-worker))
 - Xcode 27 with Swift 6.4 (Apple apps only), Android Studio (Android apps only, from Phase 3)
 
 ## Common commands
@@ -51,16 +51,17 @@ bun install
 
 Installs dependencies and the git hooks.
 
-| Command                           | What it does                                                                           |
-| :-------------------------------- | :------------------------------------------------------------------------------------- |
-| `bun run dev`                     | Start the web app and the Go server (Turborepo)                                        |
-| `bun run build`                   | Build all workspaces, cached by Turborepo                                              |
-| `bun run generate`                | Regenerate committed code (`*.gen.*`)                                                  |
-| `bun run typecheck`               | Type-check all workspaces (`go vet` for Go)                                            |
-| `bun run test`                    | Run all workspace tests                                                                |
-| `bun run lint` / `lint:fix`       | Lint JS/TS with oxlint; `lint` also runs golangci-lint (incl. gofumpt/goimports) on Go |
-| `bun run format` / `format:check` | Format JS/TS/JSON/CSS/Markdown/YAML/TOML with oxfmt                                    |
-| `bun run check`                   | Format check, lint, typecheck and test, as CI would                                    |
+| Command                           | What it does                                                                                |
+| :-------------------------------- | :------------------------------------------------------------------------------------------ |
+| `bun run dev`                     | Start the web app and the Go server (Turborepo)                                             |
+| `bun run build`                   | Build all workspaces, cached by Turborepo                                                   |
+| `bun run generate`                | Regenerate committed code (`*.gen.*`)                                                       |
+| `bun run typecheck`               | Type-check all workspaces (`go vet` for Go)                                                 |
+| `bun run test`                    | Run all workspace tests                                                                     |
+| `bun run lint` / `lint:fix`       | Lint JS/TS with oxlint; `lint` also runs golangci-lint (incl. gofumpt/goimports) on Go      |
+| `bun run format` / `format:check` | Format JS/TS/JSON/CSS/Markdown/YAML/TOML with oxfmt                                         |
+| `bun run check`                   | Format check, lint, typecheck and test, as CI would                                         |
+| `bun run worker:install`          | Install the AI worker for stems and word sync ([below](#stems-and-word-sync-the-ai-worker)) |
 
 ### Web app (`apps/web`)
 
@@ -89,11 +90,12 @@ bun run build --filter=@encore/server
 ./apps/server/bin/encore-server
 ```
 
-Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ignored but for `.gitkeep`, since `go:embed` cannot reach outside the module) and compiles a static `CGO_ENABLED=0` binary that serves the app and `/api/v1` on `:8080`. Flags: `-addr` (env `ENCORE_ADDR`, default `:8080`), `-data-dir` (env `ENCORE_DATA_DIR`, default `./data`), where the SQLite library index and fetched online audio live, and `-library-dir` (env `ENCORE_LIBRARY_DIR`), a music folder scanned at startup.
+Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ignored but for `.gitkeep`, since `go:embed` cannot reach outside the module) and compiles a static `CGO_ENABLED=0` binary that serves the app and `/api/v1` on `:8080`. Flags: `-addr` (env `ENCORE_ADDR`, default `:8080`), `-data-dir` (env `ENCORE_DATA_DIR`, default `./data`), where the SQLite library index and fetched online audio live, `-library-dir` (env `ENCORE_LIBRARY_DIR`), the music folder, which it keeps scanning, `-ai-worker` (env `ENCORE_AI_WORKER`), the AI worker program, which turns on stems and word sync (default: `<data-dir>/ai-worker/bin/ai-separator`, else the one `bun run worker:install` put in the desktop app's data folder, else `ai-separator` on `PATH`), and `-tls-cert` / `-tls-key` (env `ENCORE_TLS_CERT` / `ENCORE_TLS_KEY`), which together serve HTTPS ([LAN playback](#lan-playback-and-https)). It adds Homebrew's folders and `~/.local/bin` to its `PATH`, so a server started by launchd or systemd still finds `ffmpeg`, `yt-dlp` and `uv`'s tools.
 
-- **Local songs:** mp3, m4a, aac, flac, ogg, opus and wav files, read with `ffprobe` (title and artist tags, else `Artist - Title.mp3` names), and mp4, m4v, mov and webm videos, whose audio `ffmpeg` copies out on first play while the video plays muted beside it. `ffmpeg` also measures each song's loudness so all play at -14 LUFS. Rescans skip unchanged files; there is no folder watcher yet, so restart to pick up new songs.
-- **Lyrics:** a lyrics file next to the song with its name (`Artist - Title.lrc`): LRC, with word timing when it has `<mm:ss.xx>` stamps, `.ass`/`.ssa` karaoke, or `.txt` (an UltraStar song, duets included, or plain text). Else lyrics in the file's tags, else a lookup on [lrclib.net](https://lrclib.net), which sends the song's title and artist there; its answers are kept in the index. The Controller's lyric timing buttons save a nudge per song.
-- **Online:** with `yt-dlp` on `PATH`, the Online tab searches YouTube; a picked track's audio is fetched once into `<data-dir>/online/` (a few seconds) and played with LRCLIB lyrics. Searches are reused for 10 minutes. `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
+- **Local songs:** mp3, m4a, aac, flac, ogg, opus and wav files, read with `ffprobe` (title and artist tags, else `Artist - Title.mp3` names), and mp4, m4v, mov and webm videos, whose audio `ffmpeg` copies out on first play while the video plays muted beside it. An mp3 with a `.cdg` file of its name plays as MP3+CDG karaoke, its graphics drawn in the browser. `.ksong` bundles (a folder, or an uncompressed zip, with a `manifest.json`; see `packages/protocol/schemas/manifest.schema.json`) are songs too. `ffmpeg` also measures each song's loudness so all play at -14 LUFS, and genre and date tags feed the Library's filter pills. The folder is rescanned every 10 seconds, skipping unchanged files, so songs added, changed or removed show up on their own; a folder that turns up empty (an unmounted drive) keeps its songs.
+- **Lyrics:** a lyrics file next to the song with its name (`Artist - Title.lrc`): LRC, with word timing when it has `<mm:ss.xx>` stamps, `.ass`/`.ssa` karaoke, or `.txt` (an UltraStar song, duets included, or plain text). An UltraStar `.txt` may also name its audio with `#MP3`. Else lyrics in the file's tags, else a lookup on [lrclib.net](https://lrclib.net), which sends the song's title and artist there; its answers are kept in the index. The Controller's lyric timing buttons save a nudge per song.
+- **Online:** with `yt-dlp` on `PATH`, the Online tab searches YouTube for karaoke videos, or for original songs to play with LRCLIB lyrics. A picked track is fetched once into `<data-dir>/online/` (a few seconds; a karaoke video's picture, at most 720p, follows a little later and plays muted beside the audio). Searches are reused for 10 minutes. **Save offline** copies the playing track into the music folder as a `.ksong` bundle (audio, the karaoke video if any, LRCLIB lyrics matched to its length), the layout the AI worker reads; a track already in the library says "Already in your library" and makes no second folder. `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
+- **Catalog:** the Library's Catalog tab lists curated packs of well-known songs (classics, duets, the 80s to the 2010s; `core/catalog/packs/`), loaded into the index at startup. **Get** fetches one song, or a whole pack, one song a second: the YouTube upload of the original recording and LRCLIB lyrics timed to it ([how a song is picked](#how-a-song-is-picked)), saved into the music folder as a `.ksong` bundle; a song with no synced lyrics or no matching upload is marked unavailable. Duets are saved with two singers, so they show under the Library's Duets filter. **More songs (LRCLIB)** gets songs outside the packs ([any song](#any-song-more-songs)). With the AI worker installed ([below](#stems-and-word-sync-the-ai-worker)), each fetched song, and each song saved offline that has no video, is then split into instrumental, backing and lead stems, whose levels the Controller's mixer sets, and its lyrics are word-timed; a song whose words mostly failed to align is flagged **Needs review** ([fixing a song](#fixing-a-song)). Jobs run one at a time and survive restarts (`GET /api/v1/jobs`). To use the worker straight from a checkout instead: `ENCORE_AI_WORKER="uv run --project $PWD/workers/ai-separator --extra separator ai-separator"` (the command is split on spaces, so use a wrapper script for paths with spaces).
 
 ```bash
 docker build -f apps/server/Dockerfile -t encore-server .
@@ -108,7 +110,80 @@ The image builds everything from source (Bun for the web app, Go for the binary)
 bun run --cwd apps/desktop dev
 ```
 
-Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app. The built app keeps its library index in its user data folder; the folder button in the Library panel picks the music folder, which it rescans at every start. It finds `ffmpeg` and `yt-dlp` on `PATH` or in Homebrew's folders.
+Runs the [MyGo](https://mygo.run) app with live reload: it starts the web dev server and loads http://localhost:3000, whose proxy sends `/api` to the Go server, so run `bun run --cwd apps/server dev` too for live data. `bun run build --filter=@encore/desktop` packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. `mygo generate` (run by `dev` and `build`) writes the typed client of the Go methods the page calls to `apps/web/src/mygo.gen.ts`, which `apps/web/src/platform.ts` uses inside the desktop app. The built app keeps its library index in its user data folder; the folder button in the Library panel picks the music folder, which it keeps scanning while it runs. It finds `ffmpeg` and `yt-dlp` on `PATH` or in Homebrew's folders, even when opened from the Finder, and picks up a `yt-dlp` installed while it runs. It runs the AI worker that `bun run worker:install` put in its user data folder (`~/Library/Application Support/Encore/ai-worker`), unless `ENCORE_AI_WORKER` names another. It logs to `~/Library/Logs/Encore/encore.log` (on Linux, `logs/encore.log` in its user data folder) as well as to stderr, and empties that file at startup once it is over 5 MB.
+
+#### Stems and word sync: the AI worker
+
+```bash
+bun run worker:install
+```
+
+Installs the AI worker ([workers/ai-separator](workers/ai-separator/README.md#install)) with `uv` into `~/Library/Application Support/Encore/ai-worker` (Linux: `${XDG_CONFIG_HOME:-~/.config}/Encore/ai-worker`), where the desktop app and encore-server look for it, fetches its models (about 2.8 GB, once, into `~/.cache/encore/models`) and runs its check. Restart Encore afterwards. To give encore-server a worker of its own, install it into its data folder: `bun run worker:install <data-dir>/ai-worker`, with the data folder's absolute path (the script runs from the repo root). It needs `uv` (`brew install uv`) and an `ffmpeg` with libopus (Homebrew's).
+
+The Library's Catalog tab shows one notice line about what is missing:
+
+| Notice                                                | What to do                                                                                                                                                          |
+| :---------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stems and word sync are off                           | Encore found no AI worker: run `bun run worker:install`, then restart Encore.                                                                                       |
+| Checking the AI worker…                               | The worker's check runs at startup (up to 2 minutes).                                                                                                               |
+| An error sentence, then the install command           | The check failed and says why. Fix it, or install again. Queued songs wait; Encore checks again every 10 minutes and when a song is queued (at most once a minute). |
+| The first song downloads the AI models (about 2.8 GB) | Nothing: the models download with the first song, or now with `bun run worker:install`.                                                                             |
+| Install yt-dlp to get songs                           | `brew install yt-dlp`. Get is off until then; no restart needed.                                                                                                    |
+| Choose a music folder                                 | Catalog songs are saved into it: pick one with **Choose folder** (desktop) or `-library-dir` (server), or plug its drive back in.                                   |
+| AI ready (MPS) · yt-dlp <version>                     | All set: the device the worker runs on and yt-dlp's version.                                                                                                        |
+
+Songs already in the library that came from yt-dlp and have no stems get **Split & sync** in their row and in the mixer.
+
+#### The job queue
+
+Fetches and splits run one at a time each, from a queue that survives restarts (`GET /api/v1/jobs`). A strip at the top of the Catalog tab shows what runs, how long it has taken against the usual time, and how many songs wait.
+
+- **Order:** a song you **Get** on its own goes ahead of the songs of a pack, and so does its split; **Do next** moves a waiting split to the front. **Get** on a pack first says how many songs it will get and about how long that takes.
+- **Cancel:** each waiting or running row has **Cancel**, and **Stop all** empties the queue (`POST /api/v1/jobs/{id}/cancel`, `POST /api/v1/jobs/cancel`, with `{"pack": "80s"}` for one pack's songs). A running split stops within seconds and the song keeps what it had. A song still being split already has **Add**.
+- **Retry failed (N)** queues the failed songs again (`POST /api/v1/jobs/retry-failed`).
+- **Waiting, not failing:** what is not the song's fault makes its job wait, with the reason in its row, and continue by itself:
+  - the AI worker does not start or fails its check: the job waits 1, then 5, then 15 minutes while Encore checks the worker again;
+  - the music folder is not connected (an unplugged drive): fetches and splits wait until it is back, and its songs stay in the library;
+  - a network error, LRCLIB being busy or YouTube's rate limit: one more try after 5 minutes;
+  - the worker stopped unexpectedly (out of memory?): one more try.
+
+  A job Encore crashed during three times fails instead of starting again; quitting does not count.
+
+- **Keeping at it:** while jobs wait or run, the desktop app keeps the computer from sleeping (checked every 30 seconds). Closing its window leaves it running until the queue is done, then it quits; quitting asks first, and what is left continues at the next start. Opening Encore again brings its window back rather than starting a second copy. On macOS, encore-server runs `caffeinate -i` for the same purpose.
+
+#### How a song is picked
+
+- **Recording:** LRCLIB's synced records of the song are grouped by length (within 2 seconds), one group per recording, the group with the most records first. When the full artist credit finds none, the first credited artist is tried alone (credits split at `feat.`, `ft.`, `featuring`, `&`, `,`, `x` and `with`), then a free-text search for the title and that artist.
+- **Upload:** for each recording in turn, two YouTube searches (`Artist - Title`, `Artist Title audio`) are ranked against its length; the first recording with a match wins. An upload must be within 2 seconds of it, have every word of the song's title, and be by a credited artist: on their channel (`- Topic` and VEVO channels first) or named at the start of its title. Karaoke, instrumental, cover, live, remix, sped-up and similar uploads are skipped, and so are soundalikes and re-recordings ("originally performed by", "in the style of", "made famous by", "tribute", "re-recorded", "soundalike"), unless the song's own title has the word. When a download fails (say, blocked in this country), the next two uploads are tried.
+- **Lyrics:** within a recording, word-timed records come first, then the one whose line stamps agree best with the others, then the one with the most lines. A word-timed record is saved as it is when the upload is within 1 second of it, and the AI worker keeps its timing; otherwise its synced lines are saved and the worker times the words. The bundle's manifest names the record (`source.lyrics`, e.g. `{"provider": "lrclib", "id": "123"}`).
+- **No twins:** an upload already in the library (saved offline, or by an earlier Get) is linked instead of saved again. A catalog entry links to a song already in the library only when it is a bundle saved from an online upload, without video and without karaoke, live or similar words in its title, so a karaoke MP3 of a catalog song in the music folder does not stop Get from fetching the original. Links made before this rule to the user's own files are dropped at the next start.
+- **Cache:** a fetched upload leaves `<data-dir>/online/` once its bundle is saved, and at startup files in `<data-dir>/online/` and `<data-dir>/audio/` (the audio of video songs) unused for 30 days are deleted.
+
+#### Any song: More songs
+
+Type at least two letters into the Catalog search: under the results, **More songs (LRCLIB)** lists songs LRCLIB has synced lyrics for (`GET /api/v1/catalog/more?q=`), with their length and a **Words** badge when the record is word-timed. **Get** adds one to the catalog in the pack **My songs** (`POST /api/v1/catalog/entries` with `{"lrclibId": "123"}`) and fetches it like a catalog song, trying the record you picked first. A song already in the catalog shows **In catalog** instead. Your songs stay in My songs across restarts.
+
+#### Fixing a song
+
+Each bad result has a button in the app; none needs a folder deleted or the song downloaded again. They change `.ksong` folder bundles only.
+
+- **Review:** a **Needs review** row says why ("53 of 68 lines word-synced; lyrics moved −1.4 s", or "Word sync failed: …") under the song, and its **Needs review** badge opens the Review sheet; **Fix lyrics…** in Now Playing opens it too. **Looks good** marks the song reviewed, so it counts as ready (`reviewed` in its manifest; new lyrics clear it). **Re-sync words** aligns the words again with the stems the song has (about 30 seconds). **Try other lyrics** lists the song's other LRCLIB records within 2 seconds of its length, and **Use my .lrc** takes an `.lrc` file with `[mm:ss.xx]` stamps; either replaces the lyrics and re-syncs. While the song is being split or synced, Encore turns down a re-sync or new lyrics and asks to try again once that ends.
+- **Timing:** after a nudge in the lyric timing controls, **Re-sync with this timing** aligns the words again from the nudged lines; the nudge then reads 0, as it is part of the timing. The nudge is kept in the bundle's manifest too, so it survives a lost index. **Audio delay**, under the timing controls, is set once per device (browser storage) for speakers that play late, such as Bluetooth or AirPlay: every song's lyrics and video wait that long.
+- **Wrong recording or gone:** a catalog row with a song, or one whose fetch found no upload or broke, has a **More** menu. **Choose another upload…** lists the other ranked uploads, and **Paste a YouTube link…** takes any upload's link; either downloads it, saves a new bundle in place of the old and splits it. **Remove from library** (for a song) cancels the song's jobs and moves its bundle into `.encore-trash` in its folder (which the scan skips; move it back to restore it), and the entry shows **Get** again.
+- **`lyrics.line.json`:** every bundle keeps the line-timed lyrics its words were aligned from beside `lyrics.json`, so a re-sync starts again from them, not from the last alignment; a nudge that a re-sync made part of the timing moves them too. A bundle word-synced before it existed gets it from the lines of its current lyrics at its first re-sync, or from the record when it takes other lyrics.
+
+#### LAN playback and HTTPS
+
+Phones and tablets on the same network play from encore-server at `http://<this-computer's-ip>:8080`. Over plain HTTP the browser allows no `AudioWorklet`, so they play with a simpler engine: stems and their sliders work, but key and tempo are off and say why. To get key and tempo there too, serve HTTPS with a certificate those devices trust, made with [mkcert](https://github.com/FiloSottile/mkcert):
+
+```bash
+brew install mkcert
+mkcert -install                                   # a local certificate authority
+mkcert -cert-file lan.pem -key-file lan-key.pem 192.168.1.20 "$(scutil --get LocalHostName).local" localhost
+./apps/server/bin/encore-server -tls-cert lan.pem -tls-key lan-key.pem
+```
+
+Use this computer's LAN address in place of `192.168.1.20`. Then copy `rootCA.pem` from `mkcert -CAROOT` to each device and trust it (iOS: install the profile, then turn it on in Settings > General > About > Certificate Trust Settings), and open `https://192.168.1.20:8080`.
 
 ### Apple apps (`apps/apple`)
 
@@ -135,7 +210,7 @@ uv run pytest
 docker build -t encore-ai-separator .
 ```
 
-The optional stem separation and pitch worker. Its CLI (`uv run --extra separator ai-separator request.json`) splits a bundle's audio into `instrumental`, `backing` and `lead` Opus stems; pitch extraction comes later. Models download at runtime, never into git or the image. See [workers/ai-separator/README.md](workers/ai-separator/README.md).
+The optional stem separation and pitch worker. Its CLI (`uv run --extra separator ai-separator request.json`) splits a bundle's audio into `instrumental`, `backing` and `lead` Opus stems; pitch extraction comes later. Models download at runtime, never into git or the image. `uv run --extra separator pytest -m accuracy` re-aligns the real songs in `~/.cache/encore/golden/bundles` (bundles re-synced through the app; they hold lyrics, so they stay out of git) and fails when one aligns more than a line fewer than its count in `tests/accuracy/baseline.json`. See [workers/ai-separator/README.md](workers/ai-separator/README.md).
 
 ## Conventions
 
