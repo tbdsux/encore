@@ -240,7 +240,7 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
               </Tooltip>
             )}
             {server && (
-              <TabsList>
+              <TabsList className="grid w-full auto-cols-fr grid-flow-col">
                 <Tab value="local">Local</Tab>
                 {canSearchOnline && <Tab value="online">Online</Tab>}
                 <Tab value="catalog">Catalog</Tab>
