@@ -17,4 +17,5 @@ export const gainToDb = (gain: number): number => 20 * Math.log10(gain);
 export const lufsGainDb = (integratedLufs: number, targetLufs = TARGET_LUFS): number =>
   targetLufs - integratedLufs;
 
+export { detectPitch, hzToMidi, Mic } from './mic';
 export { type Anchor, Player, positionAt, type Stem, type StemUrls } from './player';
