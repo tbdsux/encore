@@ -1,4 +1,4 @@
-import type { components, Lyrics, Manifest, paths } from '@encore/protocol';
+import type { components, Lyrics, Manifest, paths, Pitch } from '@encore/protocol';
 import { queryOptions } from '@tanstack/react-query';
 import createClient from 'openapi-fetch';
 
@@ -414,6 +414,20 @@ export const lyricsQuery = (item: QueueItem) =>
     },
     // A library song's lyrics change when the AI worker word-syncs them.
     staleTime: item.onlineCandidate ? Infinity : 0,
+  });
+
+/** A library song's notes to score singing against; `null` when it has none. */
+export const pitchQuery = (item: QueueItem) =>
+  queryOptions({
+    queryKey: ['pitch', item.songId],
+    queryFn: async (): Promise<Pitch | null> => {
+      const { data } = await api.GET('/songs/{id}/pitch', {
+        params: { path: { id: item.songId ?? '' } },
+      });
+      // openapi-fetch maps schema tuples (`rawContour`) to plain arrays; the JSON is the same.
+      return (data as Pitch | undefined) ?? null;
+    },
+    enabled: item.songId !== undefined,
   });
 
 /** Where a queued song's audio streams from. */

@@ -25,6 +25,7 @@ import {
   type OnlineCandidate,
   type OnlineMode,
   onlineSearchQuery,
+  pitchQuery,
   resyncSong,
   saveLyricOffset,
   saveOffline,
@@ -79,6 +80,7 @@ import {
   usePosition,
   visibleLines,
 } from '../playback';
+import { MAX_SCORE, useScore, useScoring } from '../score';
 
 export const Route = createFileRoute('/')({ component: Controller });
 
@@ -106,7 +108,12 @@ function Controller() {
   const [stageTheme, setStageTheme] = useStageTheme();
   const remove = (item: QueueItem) =>
     setState((s) => ({ ...s, queue: s.queue.filter((i) => i !== item) }));
-  const next = () => setState((s) => ({ current: s.queue[0], queue: s.queue.slice(1) }));
+  // A scored song stays on its score until the host moves on.
+  const [score, setScore] = useState<number>();
+  const next = () => {
+    setScore(undefined);
+    setState((s) => ({ current: s.queue[0], queue: s.queue.slice(1) }));
+  };
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh">
@@ -141,12 +148,13 @@ function Controller() {
         <Library onAdd={add} />
         <NowPlaying
           item={current}
+          score={score}
           hasNext={queue.length > 0}
           onNext={() => {
             unlockAudio();
             next();
           }}
-          onEnded={next}
+          onEnded={(points) => (points === undefined ? next() : setScore(points))}
         />
         <Queue items={queue} onRemove={remove} />
       </main>
@@ -511,12 +519,15 @@ const nowPanel =
 
 type NowPlayingProps = {
   item: QueueItem | undefined;
+  /** The song's score, once it ended scored. */
+  score?: number;
   hasNext: boolean;
   onNext: () => void;
-  onEnded: () => void;
+  /** The song finished; `points` is its score when the mic listened. */
+  onEnded: (points: number | undefined) => void;
 };
 
-function NowPlaying({ item, ...props }: NowPlayingProps) {
+function NowPlaying({ item, score, ...props }: NowPlayingProps) {
   if (!item) {
     return (
       <section
@@ -540,6 +551,38 @@ function NowPlaying({ item, ...props }: NowPlayingProps) {
       </section>
     );
   }
+  if (score !== undefined) {
+    return (
+      <section
+        aria-label="Score"
+        className={cn(
+          nowPanel,
+          'items-center justify-center gap-3 bg-surface-raised p-8 text-center',
+        )}
+      >
+        <p className="flex items-center gap-2 text-fg-secondary">
+          <Avatar guest={guestById(item.guestId) ?? host} className="size-6 text-sm" />
+          {item.singerName} sang {item.title}
+        </p>
+        <output aria-live="polite" className="grid">
+          <span className="font-display text-5xl font-heavy tabular-nums">
+            {score.toLocaleString()}
+          </span>
+          <span className="text-sm text-fg-muted">out of {MAX_SCORE.toLocaleString()}</span>
+        </output>
+        <Button className="mt-3" onClick={props.onNext}>
+          {props.hasNext ? (
+            <>
+              <NextIcon />
+              Next song
+            </>
+          ) : (
+            'Done'
+          )}
+        </Button>
+      </section>
+    );
+  }
   // Keyed by song, so each one loads fresh and key and tempo reset.
   return <Playing key={item.id} item={item} {...props} />;
 }
@@ -552,8 +595,13 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
   // A library song waits for its manifest, fresh: it says whether the song plays from stems, and
   // a cached one may predate its split.
   const waiting = item.songId !== undefined && !isFetchedAfterMount;
-  const playback = usePlayback(waiting ? undefined : audioSource(item, song), onEnded);
+  // The score is set up below, from the player: the song's end reads it through this ref.
+  const points = useRef<() => number | undefined>(undefined);
+  const playback = usePlayback(waiting ? undefined : audioSource(item, song), () =>
+    onEnded(points.current?.()),
+  );
   const { data: lyrics } = useQuery(lyricsQuery(item));
+  const { data: pitch } = useQuery(pitchQuery(item));
   const { data: server } = useQuery(systemInfoQuery);
   const workerHint = server ? workerProblem(aiWorker(server)) : undefined;
   const split = song?.capabilities.hasThreeStems || song?.capabilities.hasTwoStems;
@@ -577,6 +625,11 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
   // track's lasts while it plays.
   const [onlineOffset, setOnlineOffset] = useState(0);
   const offset = song?.lyricOffsetMs ?? onlineOffset;
+  const [scoring, setScoring] = useScoring();
+  const score = useScore(player, pitch, scoring, playback.canShift ? key : 0, offset);
+  useEffect(() => {
+    points.current = score.points;
+  });
   const queryClient = useQueryClient();
   const resync = useMutation({
     mutationFn: ({ songId, ms }: { songId: string; ms: number }) => resyncSong(songId, ms),
@@ -767,6 +820,12 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
           }
         />
         <AudioDelay />
+        {pitch && (
+          <div className="col-span-full grid gap-1">
+            <Switch label="Score my singing" checked={scoring} onCheckedChange={setScoring} />
+            {scoring && score.error && <p className="text-sm text-danger">{score.error}</p>}
+          </div>
+        )}
         {video && (
           <Switch
             label="Video has lyrics"
