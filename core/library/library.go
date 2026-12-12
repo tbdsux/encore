@@ -1,6 +1,7 @@
 package library
 
 import (
+	"archive/zip"
 	"bytes"
 	"cmp"
 	"context"
@@ -166,9 +167,9 @@ func Reachable(ctx context.Context, db *sql.DB, dir string) bool {
 // renames it when done) rather than one in progress.
 const staleSave = time.Hour
 
-// Scan indexes every audio and video file and every .ksong bundle under dir: new and changed ones
-// are read (files probed with ffprobe) and stored, ones that are gone are removed. Unchanged files
-// are skipped, so rescans are cheap; a lyrics sidecar added or edited beside a file counts as a
+// Scan indexes every audio and video file, every MP3+G song in a zip (zipSongs) and every .ksong
+// bundle under dir: new and changed ones are read (files probed with ffprobe) and stored, ones
+// that are gone are removed. Unchanged files and zips are skipped, so rescans are cheap; a lyrics sidecar added or edited beside a file counts as a
 // change, and a bundle changes with its manifest. A bundle moved within dir keeps its row (and
 // lyric offset); a second bundle with a song id indexed elsewhere in dir is skipped. A folder that
 // is not Reachable changes nothing: Scan returns ErrFolderOffline. Folders crashed saves left in
@@ -194,6 +195,14 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 	seen := map[string]bool{}
 	added := map[string]bool{}                   // ids put this scan: a moved bundle's old path must not delete it
 	ultraStars := map[string]map[string]string{} // each folder's, read once a scan
+	zipped := map[string][]string{}              // the songs indexed in each zip, so unchanged zips go unopened
+	for path := range known {
+		for i := range len(path) {
+			if path[i] == filepath.Separator && i >= 4 && strings.EqualFold(path[i-4:i], ".zip") {
+				zipped[path[:i]] = append(zipped[path[:i]], path)
+			}
+		}
+	}
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
@@ -202,6 +211,32 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 			if d.IsDir() {
 				sweep(dir, path, d)
 				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.IsDir() && strings.EqualFold(filepath.Ext(path), ".zip") {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			size, modTime := info.Size(), info.ModTime().UnixNano()
+			if old := zipped[path]; len(old) > 0 && known[old[0]].Size == size && known[old[0]].ModTime == modTime {
+				for _, p := range old {
+					seen[p] = true
+				}
+				return nil
+			}
+			songs, err := zipSongs(ctx, ffprobe, ffmpeg, dir, path)
+			if err != nil {
+				slog.Warn("library: skipping zip", "path", path, "err", err)
+			}
+			for _, song := range songs {
+				song.Size, song.ModTime = size, modTime
+				if err := index.PutSong(ctx, db, song); err != nil {
+					return err
+				}
+				seen[song.Path], added[song.ID] = true, true
+				indexed++
 			}
 			return nil
 		}
@@ -242,7 +277,7 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 		if bundle {
 			song, err = readBundle(path)
 		} else {
-			song, err = probeSong(ctx, ffprobe, ffmpeg, dir, path, mime, size)
+			song, err = probeSong(ctx, ffprobe, ffmpeg, dir, path, path, mime, size)
 		}
 		if err != nil {
 			slog.Warn("library: skipping file", "path", path, "err", err)
@@ -352,9 +387,10 @@ func Watch(ctx context.Context, db *sql.DB, folder func() string, every time.Dur
 	}
 }
 
-func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, size int64) (index.Song, error) {
+// probeSong reads the song at path in dir from file: path itself, or a copy taken out of a zip.
+func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, file, mime string, size int64) (index.Song, error) {
 	out, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-print_format", "json",
-		"-show_entries", "format=duration:format_tags:stream_tags", path).Output()
+		"-show_entries", "format=duration:format_tags:stream_tags", file).Output()
 	if err != nil {
 		return index.Song{}, fmt.Errorf("ffprobe: %w", err)
 	}
@@ -362,7 +398,7 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, siz
 	if err != nil {
 		return index.Song{}, err
 	}
-	sum, err := fileSHA256(path)
+	sum, err := fileSHA256(file)
 	if err != nil {
 		return index.Song{}, err
 	}
@@ -378,7 +414,7 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, siz
 	if artist == "" {
 		artist = "Unknown artist"
 	}
-	text, err := songLyrics(path, tags)
+	text, err := songLyrics(file, tags)
 	if err != nil {
 		return index.Song{}, err
 	}
@@ -392,7 +428,7 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, siz
 	}
 	var gain *float64
 	if ffmpeg != "" {
-		if gain, err = loudnessGainDb(ctx, ffmpeg, path); err != nil {
+		if gain, err = loudnessGainDb(ctx, ffmpeg, file); err != nil {
 			slog.Warn("library: loudness not measured", "path", path, "err", err)
 		}
 	}
@@ -416,16 +452,16 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, siz
 		m.DuetMode = "duet"
 		m.Singers = append(m.Singers, Singer{ID: "B", Label: "Singer B", ColorSlot: 1})
 	}
-	file := Asset{Path: filepath.Base(path), MimeType: mime, SizeBytes: size, SHA256: sum}
+	media := Asset{Path: filepath.Base(path), MimeType: mime, SizeBytes: size, SHA256: sum}
 	if _, video, _ := MediaType(path); video {
-		m.Assets["video"] = file
+		m.Assets["video"] = media
 		m.Capabilities.HasVideo = true
 		// shortcut: a guess from the name; the host flips it with the "Video has lyrics" switch.
 		m.Capabilities.VideoHasBurnedLyrics = strings.Contains(strings.ToLower(filepath.Base(path)), "karaoke")
 	} else {
-		m.Assets["baseAudio"] = file
+		m.Assets["baseAudio"] = media
 	}
-	if cdg, ok := cdgOf(path); ok && !m.Capabilities.HasVideo {
+	if cdg, ok := cdgOf(file); ok && !m.Capabilities.HasVideo {
 		info, err := os.Stat(cdg)
 		if err != nil {
 			return index.Song{}, err
@@ -633,6 +669,133 @@ func cdgOf(audioPath string) (string, bool) {
 	for _, ext := range []string{".cdg", ".CDG"} {
 		if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
 			return base + ext, true
+		}
+	}
+	return "", false
+}
+
+// maxZipped bounds a file read out of a zip: Open holds it in memory.
+const maxZipped = 256 << 20
+
+// zipSongs reads the MP3+G songs in a zip, as karaoke songs and packs ship: each audio file with
+// a .cdg of its name is a song, indexed at the zip's path joined with the audio's name (Open
+// reads it there).
+// shortcut: a zip with no songs is listed again each scan; remember such zips if big folders of
+// other zips show up.
+func zipSongs(ctx context.Context, ffprobe, ffmpeg, dir, path string) ([]index.Song, error) {
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = z.Close() }()
+	stem := func(name string) string { return strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))) }
+	cdgs := map[string]*zip.File{}
+	for _, f := range z.File {
+		if strings.EqualFold(filepath.Ext(f.Name), ".cdg") {
+			cdgs[stem(f.Name)] = f
+		}
+	}
+	var tmp string
+	var songs []index.Song
+	for _, f := range z.File {
+		mime, audio := AudioTypes[strings.ToLower(filepath.Ext(f.Name))]
+		cdg := cdgs[stem(f.Name)]
+		if !audio || cdg == nil || !fs.ValidPath(f.Name) {
+			continue
+		}
+		if tmp == "" {
+			if tmp, err = os.MkdirTemp("", "encore-zip-"); err != nil {
+				return songs, err
+			}
+			defer func() { _ = os.RemoveAll(tmp) }()
+		}
+		file := filepath.Join(tmp, filepath.Base(f.Name))
+		song := filepath.Join(path, filepath.FromSlash(f.Name))
+		err := errors.Join(unzip(f, file), unzip(cdg, strings.TrimSuffix(file, filepath.Ext(file))+".cdg"))
+		if err == nil {
+			var s index.Song
+			if s, err = probeSong(ctx, ffprobe, ffmpeg, dir, song, file, mime, int64(f.UncompressedSize64)); err == nil { //nolint:gosec // below maxZipped
+				songs = append(songs, s)
+			}
+		}
+		if err != nil {
+			slog.Warn("library: skipping file", "path", song, "err", err)
+		}
+	}
+	return songs, nil
+}
+
+// unzip writes a zip entry to dst.
+func unzip(f *zip.File, dst string) error {
+	if f.UncompressedSize64 > maxZipped {
+		return fmt.Errorf("%s is too big", f.Name)
+	}
+	r, err := f.Open() // errors past the entry's size and on a bad CRC
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	out, err := os.Create(dst) //nolint:gosec // in our own temp folder
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, r) //nolint:gosec // the zip reader stops at the entry size checked above
+	return errors.Join(err, out.Close())
+}
+
+// Open opens a song's file: a file, or a file in a zip, at the zip's path joined with its name
+// as zipSongs indexes it. A zipped file is read into memory, as zip entries are usually
+// compressed and so cannot seek.
+func Open(path string) (io.ReadSeekCloser, time.Time, error) {
+	f, err := os.Open(path) //nolint:gosec // a path from the index
+	if err == nil {
+		info, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			return nil, time.Time{}, err
+		}
+		return f, info.ModTime(), nil
+	}
+	archive, ok := zipOf(path)
+	if !ok {
+		return nil, time.Time{}, err
+	}
+	z, err := zip.OpenReader(archive)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer func() { _ = z.Close() }()
+	name := filepath.ToSlash(path[len(archive)+1:])
+	// The scan names the .cdg after the audio, whatever the case of its extension.
+	i := slices.IndexFunc(z.File, func(f *zip.File) bool { return strings.EqualFold(f.Name, name) })
+	if i < 0 {
+		return nil, time.Time{}, fmt.Errorf("%s: %w", path, fs.ErrNotExist)
+	}
+	e := z.File[i]
+	if e.UncompressedSize64 > maxZipped {
+		return nil, time.Time{}, fmt.Errorf("%s is too big", path)
+	}
+	r, err := e.Open()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer func() { _ = r.Close() }()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return inMemory{bytes.NewReader(b)}, e.Modified, nil
+}
+
+type inMemory struct{ *bytes.Reader }
+
+func (inMemory) Close() error { return nil }
+
+// zipOf returns the zip file a path reaches into: its first ancestor on disk, if that is a zip.
+func zipOf(path string) (string, bool) {
+	for p := filepath.Dir(path); p != filepath.Dir(p); p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil {
+			return p, info.Mode().IsRegular() && strings.EqualFold(filepath.Ext(p), ".zip")
 		}
 	}
 	return "", false

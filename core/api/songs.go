@@ -358,19 +358,14 @@ func findLyrics(w http.ResponseWriter, r *http.Request, opts Options, title, art
 
 // serveFile streams a file with byte-range support.
 func serveFile(w http.ResponseWriter, r *http.Request, path, contentType string) {
-	f, err := os.Open(path) //nolint:gosec // paths come from the index or the yt-dlp cache, never the request
+	f, modTime, err := library.Open(path) // paths come from the index or the yt-dlp cache, never the request
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		serverError(w, err)
-		return
-	}
 	w.Header().Set("Content-Type", contentType)
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	http.ServeContent(w, r, "", modTime, f)
 }
 
 func serverError(w http.ResponseWriter, err error) {

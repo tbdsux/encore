@@ -1,11 +1,13 @@
 package library
 
 import (
+	"archive/zip"
 	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -477,6 +479,83 @@ func TestCDGSongs(t *testing.T) {
 	if video.Path != "Toto - Africa.cdg" || video.MimeType != CDGType || video.SizeBytes != 24 ||
 		!m.Capabilities.HasVideo || !m.Capabilities.VideoHasBurnedLyrics || m.Source.Type != "legacy_cdg" {
 		t.Errorf("CDG manifest = %+v", m)
+	}
+}
+
+func TestZippedCDGSongs(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	wav := filepath.Join(t.TempDir(), "silence.wav")
+	writeSilence(t, wav, 1)
+	b, err := os.ReadFile(wav) //nolint:gosec // test temp dir
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, graphics := string(b), strings.Repeat("\x09", 24)
+	// A song a zip, as MP3+G songs ship, and a pack of them; a lone audio file and a name
+	// reaching out of the zip are no songs.
+	writeZip(t, filepath.Join(dir, "Toto - Africa.zip"), zip.Deflate, map[string]string{
+		"Toto - Africa.wav": audio, "Toto - Africa.CDG": graphics,
+	})
+	writeZip(t, filepath.Join(dir, "Pack.zip"), zip.Deflate, map[string]string{
+		"Vol 1/A - One.wav": audio, "Vol 1/A - One.cdg": graphics,
+		"Vol 1/B - Two.wav": audio, "Vol 1/B - Two.cdg": graphics,
+		"Vol 1/Lone.wav": audio, "../Out.wav": audio, "../Out.cdg": graphics,
+	})
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if n, err := Scan(ctx, db, dir); err != nil || n != 3 {
+		t.Fatalf("Scan = %d, %v; want the three songs with graphics", n, err)
+	}
+	if n, err := Scan(ctx, db, dir); err != nil || n != 0 {
+		t.Fatalf("rescan = %d, %v; want unchanged zips skipped", n, err)
+	}
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 3 {
+		t.Fatalf("after rescan %d songs; want 3 kept", len(found))
+	}
+	s, err := index.GetSong(ctx, db, songID("Pack.zip/Vol 1/B - Two.wav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m Manifest
+	if err := json.Unmarshal(s.Manifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Title != "Two" || m.Artist != "B" || m.Assets["video"].MimeType != CDGType || m.Source.Type != "legacy_cdg" {
+		t.Errorf("zipped CDG manifest = %+v", m)
+	}
+	// Both files play out of the zip, the graphics whatever the case of their extension.
+	africa, err := index.GetSong(ctx, db, songID("Toto - Africa.zip/Toto - Africa.wav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		s.Path: audio, filepath.Join(filepath.Dir(africa.Path), "Toto - Africa.cdg"): graphics,
+	} {
+		f, _, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(f)
+		_ = f.Close()
+		if err != nil || string(got) != want {
+			t.Errorf("Open(%s) = %d bytes, %v", path, len(got), err)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, "Pack.zip")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, db, dir); err != nil {
+		t.Fatal(err)
+	}
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 1 {
+		t.Errorf("after removing the pack %d songs; want 1", len(found))
 	}
 }
 
