@@ -181,6 +181,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/songs/{id}/pitch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["SongId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The song's notes to score singing against.
+         * @description For now only UltraStar songs have notes, their sung ones (not freestyle or rap). Answers 404 for a song without notes.
+         */
+        get: operations["getSongPitch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/songs/{id}/offset": {
         parameters: {
             query?: never;
@@ -782,6 +804,7 @@ export interface components {
     schemas: {
         Manifest: components["schemas"]["manifest.schema"];
         Lyrics: components["schemas"]["lyrics.schema"];
+        Pitch: components["schemas"]["pitch.schema"];
         SongId: components["schemas"]["id"];
         Sha256: components["schemas"]["sha256"];
         Problem: {
@@ -1292,6 +1315,62 @@ export interface components {
          * @description `.ksong` lyrics document: multi-tier timing, duet lanes and reading guides (plan §12.2). All times are original unstretched media milliseconds.
          */
         "lyrics.schema": Lyrics;
+        midi: number;
+        /** Note */
+        note: {
+            startMs: number;
+            endMs: number;
+            midiNote: components["schemas"]["midi"];
+            /** @enum {unknown} */
+            singer: "A" | "B" | "both";
+            /**
+             * @description Bonus-scoring note.
+             * @default false
+             */
+            isGoldenNote: boolean;
+            /** @description Lyric line this note belongs to. */
+            lineId?: string;
+        };
+        /**
+         * Pitch
+         * @description `.ksong` reference pitch map for real-time scoring (plan §12.3). Times are original media milliseconds; clients add the live key shift to `midiNote`.
+         */
+        "pitch.schema": {
+            /** @description Time step between `rawContour` frames, e.g. 20. */
+            sampleIntervalMs: number;
+            /** @description Musical key, e.g. `C#m`. */
+            originalKey?: string;
+            /** VocalRange */
+            vocalRangeMidi: {
+                minMidi: components["schemas"]["midi"];
+                maxMidi: components["schemas"]["midi"];
+            };
+            /** @description Quantized target melody bars. */
+            notes: components["schemas"]["note"][];
+            /** @description Optional fine F0 reference: one `[midiFloat, confidence]` frame per `sampleIntervalMs`, starting at 0 ms. Confidence 0 marks an unvoiced frame. */
+            rawContour?: [
+                number,
+                number
+            ][];
+            $defs: {
+                midi: number;
+                /** Note */
+                note: {
+                    startMs: number;
+                    endMs: number;
+                    midiNote: components["schemas"]["midi"];
+                    /** @enum {unknown} */
+                    singer: "A" | "B" | "both";
+                    /**
+                     * @description Bonus-scoring note.
+                     * @default false
+                     */
+                    isGoldenNote: boolean;
+                    /** @description Lyric line this note belongs to. */
+                    lineId?: string;
+                };
+            };
+        };
         /** @description Lowercase hex SHA-256 of the file contents. */
         sha256: string;
     };
@@ -1602,6 +1681,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LyricsCandidateList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSongPitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["SongId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pitch map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["pitch.schema"];
                 };
             };
             default: components["responses"]["Problem"];

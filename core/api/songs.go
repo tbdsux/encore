@@ -95,22 +95,35 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		// The sidecar is read again, so edits show without a rescan; else the lyrics the scan
-		// found in the file's tags.
-		text := s.Lyrics
-		if sidecar, ok := library.Sidecar(s.Path); ok {
-			b, err := os.ReadFile(sidecar) //nolint:gosec // next to an indexed library file
-			if err != nil {
-				serverError(w, err)
-				return
-			}
-			text = string(b)
+		text, err := songText(s)
+		if err != nil {
+			serverError(w, err)
+			return
 		}
 		if doc := lyrics.Parse(text, m.DurationMs); doc != nil {
 			writeJSON(w, http.StatusOK, "application/json", doc)
 			return
 		}
 		findLyrics(w, r, opts, m.Title, m.Artist, m.DurationMs)
+	})
+
+	mux.HandleFunc("GET /api/v1/songs/{id}/pitch", func(w http.ResponseWriter, r *http.Request) {
+		s, ok := song(w, r, opts)
+		if !ok {
+			return
+		}
+		text, err := songText(s)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		// shortcut: only UltraStar songs have notes; serve bundles' pitch maps once the AI worker
+		// extracts them.
+		if _, _, pitch := lyrics.ParseUltraStar(text); lyrics.IsUltraStar(text) && pitch != nil {
+			writeJSON(w, http.StatusOK, "application/json", pitch)
+			return
+		}
+		problem(w, http.StatusNotFound, "This song has no notes to score against.")
 	})
 
 	mux.HandleFunc("PATCH /api/v1/songs/{id}/offset", func(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +299,17 @@ func song(w http.ResponseWriter, r *http.Request, opts Options) (index.Song, boo
 
 // errNoAnswer marks lookups that failed at LRCLIB rather than in the index.
 var errNoAnswer = errors.New("LRCLIB did not answer")
+
+// songText returns a library song's lyrics text: its sidecar, read again so edits show without a
+// rescan, else what the scan found in the file's tags.
+func songText(s index.Song) (string, error) {
+	sidecar, ok := library.Sidecar(s.Path)
+	if !ok {
+		return s.Lyrics, nil
+	}
+	b, err := os.ReadFile(sidecar) //nolint:gosec // next to an indexed library file
+	return string(b), err
+}
 
 // lookupLyrics returns LRCLIB's lyrics for a song, "" when it has none. Answers are kept in the
 // index so each song is looked up once (and its lyrics work offline afterwards).

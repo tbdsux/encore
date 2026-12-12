@@ -219,6 +219,22 @@ paths:
               schema: { $ref: '#/components/schemas/LyricsCandidateList' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /songs/{id}/pitch:
+    parameters:
+      - $ref: '#/components/parameters/SongId'
+    get:
+      operationId: getSongPitch
+      tags: [songs]
+      summary: The song's notes to score singing against.
+      description: For now only UltraStar songs have notes, their sung ones (not freestyle or rap). Answers 404 for a song without notes.
+      responses:
+        '200':
+          description: Pitch map.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pitch' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /songs/{id}/offset:
     parameters:
       - $ref: '#/components/parameters/SongId'
@@ -883,6 +899,7 @@ components:
   schemas:
     Manifest: { $ref: './schemas/manifest.schema.json' }
     Lyrics: { $ref: './schemas/lyrics.schema.json' }
+    Pitch: { $ref: './schemas/pitch.schema.json' }
     SongId: { $ref: './schemas/manifest.schema.json#/properties/id' }
     Sha256: { $ref: './schemas/manifest.schema.json#/$defs/asset/properties/sha256' }
 

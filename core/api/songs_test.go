@@ -32,6 +32,13 @@ func TestSongs(t *testing.T) {
 	if err := index.PutSong(ctx, db, index.Song{ID: "africa", Path: audio, Title: "Africa", Artist: "Toto", Manifest: []byte(manifest)}); err != nil {
 		t.Fatal(err)
 	}
+	star := filepath.Join(dir, "Rush.mp3")
+	if err := os.WriteFile(filepath.Join(dir, "Rush.txt"), []byte("#TITLE:Rush\n#MP3:Rush.mp3\n#BPM:150\n: 0 2 4 Hey\nE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := index.PutSong(ctx, db, index.Song{ID: "star", Path: star, Title: "Rush", Artist: "Toto", Manifest: []byte(`{"title":"Rush","artist":"Toto","durationMs":1000}`)}); err != nil {
+		t.Fatal(err)
+	}
 	cdgManifest := `{"id":"cdg","title":"Karaoke","artist":"Toto","durationMs":1000,"assets":{"video":{"path":"Karaoke.cdg","mimeType":"application/x-cdg"}}}`
 	if err := index.PutSong(ctx, db, index.Song{ID: "cdg", Path: filepath.Join(dir, "Karaoke.mp3"), Title: "Karaoke", Artist: "Toto", Manifest: []byte(cdgManifest)}); err != nil {
 		t.Fatal(err)
@@ -106,6 +113,15 @@ func TestSongs(t *testing.T) {
 		}
 		if lrclibCalls != calls {
 			t.Errorf("LRCLIB asked again for cached lyrics: %d calls, want %d", lrclibCalls, calls)
+		}
+	})
+
+	t.Run("pitch", func(t *testing.T) {
+		if rec := get(t, h, "/api/v1/songs/star/pitch"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"midiNote":64`) {
+			t.Errorf("UltraStar pitch = %d %s", rec.Code, rec.Body)
+		}
+		if rec := get(t, h, "/api/v1/songs/africa/pitch"); rec.Code != http.StatusNotFound {
+			t.Errorf("pitch of an .lrc song = %d, want 404", rec.Code)
 		}
 	})
 
