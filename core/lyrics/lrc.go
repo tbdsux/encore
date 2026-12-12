@@ -45,7 +45,7 @@ func Parse(text string, durationMs int64) *Lyrics {
 		}
 	}
 	if IsUltraStar(text) {
-		_, l := ParseUltraStar(text)
+		_, l, _ := ParseUltraStar(text)
 		return l
 	}
 	if strings.Contains(text, "[Events]") {

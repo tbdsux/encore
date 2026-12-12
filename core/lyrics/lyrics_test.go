@@ -184,17 +184,17 @@ func TestPickFallsBackToPlain(t *testing.T) {
 }
 
 func TestParseUltraStar(t *testing.T) {
-	header, got := ParseUltraStar(`#TITLE:Africa
+	header, got, pitch := ParseUltraStar(`#TITLE:Africa
 #ARTIST:Toto
 #MP3:Toto - Africa.mp3
 #BPM:150
 #GAP:1000
 P1
-: 0 2 60 We
-: 4 2 62  zip
-* 6 4 64  pl~
-: 10 2 62 onk
-: 12 2 60 ~
+: 0 2 0 We
+: 4 2 2  zip
+* 6 4 4  pl~
+: 10 2 2 onk
+: 12 2 0 ~
 - 14
 P2
 F 20 4 0 Hey!
@@ -215,6 +215,18 @@ E
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseUltraStar =\n%s\nwant\n%s", dump(got), dump(want))
+	}
+	// Every sung note counts, "~" ones too, from middle C (pitch 0); the freestyle "Hey!" is not
+	// sung on pitch.
+	wantPitch := &Pitch{SampleIntervalMs: 20, VocalRangeMidi: VocalRange{60, 64}, Notes: []Note{
+		{1000, 1200, 60, "A", false},
+		{1400, 1600, 62, "A", false},
+		{1600, 2000, 64, "A", true},
+		{2000, 2200, 62, "A", false},
+		{2200, 2400, 60, "A", false},
+	}}
+	if !reflect.DeepEqual(pitch, wantPitch) {
+		t.Errorf("pitch =\n%+v\nwant\n%+v", pitch, wantPitch)
 	}
 	if !IsUltraStar("#TITLE:x\n#BPM:100\n") || IsUltraStar("[00:01.00]#BPM: in a lyric") {
 		t.Error("IsUltraStar misreads")

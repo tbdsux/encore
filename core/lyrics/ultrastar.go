@@ -11,15 +11,38 @@ var ultraStarBPM = regexp.MustCompile(`(?m)^#BPM:`)
 // IsUltraStar reports whether text is an UltraStar song file.
 func IsUltraStar(text string) bool { return ultraStarBPM.MatchString(text) }
 
-// ParseUltraStar reads an UltraStar .txt song: its #KEY:value header (keys upper-cased) and its
-// notes as lyrics, a token per note, so a line sweeps note by note. In duets (P1/P2) singer B
-// sings in the bottom lane. Lyrics are nil when there are no notes.
-// shortcut: #RELATIVE files (beats counted from each line break) are read as absolute; pitches
-// are dropped until scoring needs them.
-func ParseUltraStar(text string) (map[string]string, *Lyrics) {
+// Pitch is a song's reference melody for scoring (pitch.schema.json).
+type Pitch struct {
+	SampleIntervalMs int        `json:"sampleIntervalMs"`
+	VocalRangeMidi   VocalRange `json:"vocalRangeMidi"`
+	Notes            []Note     `json:"notes"`
+}
+
+// VocalRange is the lowest and highest note of a melody.
+type VocalRange struct {
+	MinMidi int `json:"minMidi"`
+	MaxMidi int `json:"maxMidi"`
+}
+
+// Note is one target note of a melody.
+type Note struct {
+	StartMs  int64  `json:"startMs"`
+	EndMs    int64  `json:"endMs"`
+	MidiNote int    `json:"midiNote"`
+	Singer   string `json:"singer"`
+	Golden   bool   `json:"isGoldenNote,omitempty"`
+}
+
+// ParseUltraStar reads an UltraStar .txt song: its #KEY:value header (keys upper-cased), its
+// notes as lyrics, a token per note, so a line sweeps note by note, and the pitches of its sung
+// notes, to score against. In duets (P1/P2) singer B sings in the bottom lane. Lyrics and pitch
+// are nil when there are no notes.
+// shortcut: #RELATIVE files (beats counted from each line break) are read as absolute.
+func ParseUltraStar(text string) (map[string]string, *Lyrics, *Pitch) {
 	header := map[string]string{}
 	var lines []Line
 	var tokens []Token
+	var notes []Note
 	singer, lane := "A", 0
 	bpm, gap := 0.0, 0.0
 	ms := func(beat string) int64 {
@@ -69,6 +92,10 @@ func ParseUltraStar(text string) (map[string]string, *Lyrics) {
 			}
 			start := ms(fields[0])
 			end := start + int64(length*60000/(bpm*4))
+			// Freestyle and rap notes are spoken, not sung on pitch. Pitch 0 is middle C.
+			if tone, err := strconv.Atoi(fields[2]); err == nil && (row[0] == ':' || row[0] == '*') {
+				notes = append(notes, Note{start, end, min(127, max(0, 60+tone)), singer, row[0] == '*'})
+			}
 			if word = strings.TrimLeft(word, " "); word == "" {
 				if n := len(tokens); n > 0 { // a "~" note holds the syllable before it
 					tokens[n-1].EndMs = end
@@ -90,11 +117,11 @@ func ParseUltraStar(text string) (map[string]string, *Lyrics) {
 			}
 		case 'E':
 			flush()
-			return header, ultraStarLyrics(lines)
+			return header, ultraStarLyrics(lines), ultraStarPitch(notes)
 		}
 	}
 	flush()
-	return header, ultraStarLyrics(lines)
+	return header, ultraStarLyrics(lines), ultraStarPitch(notes)
 }
 
 func ultraStarLyrics(lines []Line) *Lyrics {
@@ -102,4 +129,16 @@ func ultraStarLyrics(lines []Line) *Lyrics {
 		return nil
 	}
 	return &Lyrics{FormatVersion: 1, TimingGranularity: "word", Lines: lines}
+}
+
+func ultraStarPitch(notes []Note) *Pitch {
+	if notes == nil {
+		return nil
+	}
+	r := VocalRange{MinMidi: 127}
+	for _, n := range notes {
+		r.MinMidi, r.MaxMidi = min(r.MinMidi, n.MidiNote), max(r.MaxMidi, n.MidiNote)
+	}
+	// The interval paces rawContour frames, which UltraStar notes have none of.
+	return &Pitch{SampleIntervalMs: 20, VocalRangeMidi: r, Notes: notes}
 }

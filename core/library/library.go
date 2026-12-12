@@ -386,7 +386,7 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, mime string, siz
 	source := "local_folder"
 	if lyrics.IsUltraStar(text) {
 		// An UltraStar song names itself; its notes are the lyrics.
-		header, _ := lyrics.ParseUltraStar(text)
+		header, _, _ := lyrics.ParseUltraStar(text)
 		title, artist = cmp.Or(header["TITLE"], title), cmp.Or(header["ARTIST"], artist)
 		source = "legacy_ultrastar"
 	}
@@ -689,7 +689,7 @@ func ultraStarSongs(dir string) map[string]string {
 		if err != nil || !lyrics.IsUltraStar(head) {
 			continue
 		}
-		header, _ := lyrics.ParseUltraStar(head)
+		header, _, _ := lyrics.ParseUltraStar(head)
 		for _, name := range []string{header["MP3"], header["AUDIO"]} {
 			if name != "" {
 				songs[strings.ToLower(name)] = path
