@@ -1,18 +1,22 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import type { paths } from '@encore/protocol';
 import { PROTOCOL_VERSION } from '@encore/protocol';
+import { waitFor } from '@testing-library/react';
 import createClient from 'openapi-fetch';
 
 import {
   addCatalogEntry,
   aiWorker,
+  api,
   cancelJob,
   cancelJobs,
   type CatalogEntry,
   catalogQuery,
+  enterHostPin,
   fetchCatalogEntry,
   fetchSystemInfo,
+  hostTokenMiddleware,
   type Job,
   jobsQuery,
   type OnlineCandidate,
@@ -23,6 +27,8 @@ import {
   reviewSong,
   savedTitle,
   saveOffline,
+  storedHostToken,
+  storeHostToken,
   type SystemInfo,
   systemInfoQuery,
   videoIdFromUrl,
@@ -262,4 +268,65 @@ test('Save Offline of a track the library has says so instead of saving it again
   expect(requests[0]).toBe(
     'POST /api/v1/downloads {"url":"https://example.test/watch?v=1","karaokeVideo":false}',
   );
+});
+
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+
+/** The Authorization a request with `headers` leaves with. */
+async function sent(headers: HeadersInit = {}) {
+  const request = new Request('http://encore.test/api/v1/songs/s1', { method: 'DELETE', headers });
+  await hostTokenMiddleware.onRequest!({ request } as never);
+  return request.headers.get('Authorization');
+}
+
+const problem = (status: number, detail: string) =>
+  Response.json({ title: 'No', status, detail }, { status });
+
+test('the host token goes with every request that has no other, until it expires', async () => {
+  expect(await sent()).toBeNull();
+  storeHostToken({ token: 'h1', expiresAt: inHours(20) });
+  expect(await sent()).toBe('Bearer h1');
+  expect(await sent({ Authorization: 'Bearer guest' })).toBe('Bearer guest');
+  storeHostToken({ token: 'h1', expiresAt: inHours(-1) });
+  expect(storedHostToken()).toBeUndefined();
+  expect(await sent()).toBeNull();
+});
+
+test('an aging host token is renewed, and dropped when the server no longer takes it', async () => {
+  const fresh = { token: 'h2', expiresAt: inHours(24) };
+  const post = spyOn(api, 'POST').mockResolvedValueOnce({
+    data: fresh,
+    response: new Response(),
+  } as never);
+  storeHostToken({ token: 'h1', expiresAt: inHours(2) });
+  const request = new Request('http://encore.test/api/v1/jobs/retry-failed', { method: 'POST' });
+  await hostTokenMiddleware.onRequest!({ request } as never);
+  expect(request.headers.get('Authorization')).toBe('Bearer h1');
+  await waitFor(() => expect(storedHostToken()).toEqual(fresh));
+  expect(post.mock.calls[0] as unknown).toEqual([
+    '/auth/host-pin',
+    { headers: { Authorization: 'Bearer h1' }, body: {} },
+  ]);
+
+  await new Promise((settled) => setTimeout(settled)); // the renewal's single flight lands
+  post.mockResolvedValueOnce({ response: new Response(null, { status: 400 }) } as never);
+  storeHostToken({ token: 'h1', expiresAt: inHours(2) });
+  const again = new Request('http://encore.test/api/v1/jobs/retry-failed', { method: 'POST' });
+  await hostTokenMiddleware.onRequest!({ request: again } as never);
+  await waitFor(() => expect(storedHostToken()).toBeUndefined());
+  post.mockRestore();
+});
+
+test('the host PIN gets a host token, or throws why not: a wrong PIN, a lockout', async () => {
+  const answers = [
+    problem(403, 'That is not the host PIN.'),
+    problem(429, 'Too many wrong PINs: try again in 5 minutes.'),
+    Response.json({ token: 'h1', expiresAt: inHours(24) }),
+  ];
+  const client = clientAnswering(async () => answers.shift()!);
+  await expect(enterHostPin('0000', client)).rejects.toThrow('That is not the host PIN.');
+  await expect(enterHostPin('0000', client)).rejects.toThrow('try again in 5 minutes');
+  expect(storedHostToken()).toBeUndefined();
+  await enterHostPin('4821', client);
+  expect(storedHostToken()?.token).toBe('h1');
 });

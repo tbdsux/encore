@@ -17,7 +17,7 @@ import {
 } from '@encore/ui';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
   aiWorker,
@@ -40,6 +40,7 @@ import { CatalogPanel, SplitSync, withCode, workerProblem } from '../catalog';
 import { Cdg, CDG_HEIGHT, CDG_WIDTH } from '../cdg';
 import { Avatar, Countdown, Cover, itemCover, ServerStatus, STAGE_THEMES } from '../components';
 import { ReviewSheet, useSongInStep } from '../fix';
+import { HostLock, HostPinSetting } from '../host';
 import {
   DownloadIcon,
   FolderIcon,
@@ -137,6 +138,7 @@ function Controller() {
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
         <span className="font-display text-2xl font-heavy tracking-tight">Encore</span>
         <ServerStatus />
+        <HostLock room={room} />
         {state && room.room && (
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <fieldset className="flex gap-1 rounded-full border border-line-subtle p-0.5">
@@ -199,8 +201,19 @@ function Controller() {
         <Queue
           room={room}
           onRemove={remove}
-          fairRotation={settings.variables?.fairRotation ?? state?.settings.fairRotation}
-          onFairRotation={(fairRotation) => settings.mutate({ fairRotation })}
+          settings={
+            state && (
+              <>
+                <Switch
+                  label="Singers take turns"
+                  className="px-4 pb-2"
+                  checked={settings.variables?.fairRotation ?? state.settings.fairRotation}
+                  onCheckedChange={(fairRotation) => settings.mutate({ fairRotation })}
+                />
+                <HostPinSetting session={session} enabled={state.settings.hostPinEnabled} />
+              </>
+            )
+          }
         />
       </main>
     </div>
@@ -1222,13 +1235,12 @@ function SongProgress({
 function Queue({
   room,
   onRemove,
-  fairRotation,
-  onFairRotation,
+  settings,
 }: {
   room: RoomHandle;
   onRemove: (item: QueueItem) => void;
-  fairRotation: boolean | undefined;
-  onFairRotation: (on: boolean) => void;
+  /** The party's settings, under the heading. */
+  settings?: ReactNode;
 }) {
   const items = room.state?.queue ?? [];
   return (
@@ -1244,21 +1256,16 @@ function Queue({
           {items.length} {items.length === 1 ? 'song' : 'songs'}
         </span>
       </div>
-      {fairRotation !== undefined && (
-        <Switch
-          label="Singers take turns"
-          className="px-4 pb-2 text-sm"
-          checked={fairRotation}
-          onCheckedChange={onFairRotation}
-        />
-      )}
+      {settings}
       {items.length === 0 ? (
         <p className="px-4 py-6 text-sm text-fg-secondary">
           {room.status === 'live'
             ? 'The queue is empty. Add a song from the library, or let guests scan the code on the Stage.'
             : room.status === 'connecting'
               ? 'Joining the party…'
-              : 'The queue is empty. Add a song from the library.'}
+              : room.status === 'pin'
+                ? 'The party has a host PIN. Enter it to run the queue from here.'
+                : 'The queue is empty. Add a song from the library.'}
         </p>
       ) : (
         <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">

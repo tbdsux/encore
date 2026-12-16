@@ -5,7 +5,9 @@ import { waitFor } from '@testing-library/react';
 import createClient from 'openapi-fetch';
 
 import { FakeSocket } from '../test/fake-socket';
+import { enterHostPin, storedHostToken } from './api';
 import {
+  becomeHost,
   connectRoom,
   findSession,
   type PlaybackReport,
@@ -31,8 +33,15 @@ const room: Room = {
 };
 const profile = { nickname: 'Ada', avatar: { emoji: '🦊', color: '#fa8746' } };
 
-/** A server holding `active` (or none) that answers joins and host sessions, logging each call. */
-function server(active: Room | null) {
+const hostToken = { token: 'h1', expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+const forbidden = (detail: string) =>
+  Response.json({ title: 'Forbidden', status: 403, detail }, { status: 403 });
+
+/**
+ * A server holding `active` (or none) that answers joins and host sessions, logging each call
+ * with its bearer token and body. With `pin`, hosting takes the token that PIN gets.
+ */
+function server(active: Room | null, pin?: string) {
   const calls: string[] = [];
   let tokens = 0;
   const session = (guestId: string) => ({
@@ -44,19 +53,35 @@ function server(active: Room | null) {
     baseUrl: 'http://encore.test/api/v1',
     fetch: async (request: Request) => {
       const { pathname } = new URL(request.url);
-      calls.push(`${request.method} ${pathname}`);
+      const auth = request.headers.get('Authorization');
+      const body = await request.text();
+      calls.push(
+        `${request.method} ${pathname}${auth ? ` (${auth})` : ''}${body ? ` ${body}` : ''}`,
+      );
       if (pathname.endsWith('/rooms/active')) {
         return active
           ? Response.json(active)
           : Response.json({ title: 'Not Found' }, { status: 404 });
       }
-      if (pathname.endsWith('/rooms')) return Response.json(session('host'), { status: 201 });
+      if (pathname.endsWith('/auth/host-pin')) {
+        return JSON.parse(body).pin === pin
+          ? Response.json(hostToken)
+          : forbidden('That is not the host PIN.');
+      }
+      if (pathname.endsWith('/rooms')) {
+        if (pin && auth !== `Bearer ${hostToken.token}`) return forbidden('Enter the PIN.');
+        return Response.json({ ...session('host'), hostToken }, { status: 201 });
+      }
       if (pathname.endsWith('/join')) return Response.json(session('g2'));
       return new Response('nope', { status: 500 });
     },
   });
   return { client, calls };
 }
+
+/** A found room and session; none while the host needs the PIN. */
+const joined = (found: Awaited<ReturnType<typeof findSession>>) =>
+  found === 'pin' ? undefined : found;
 
 const playing = (mediaPosMs: number, tempo = 1): PlaybackState => ({
   status: 'playing',
@@ -119,29 +144,81 @@ test('the socket is where the page came from, or the desktop app’s LAN server'
   expect(socketUrl(room, 't', page('mygo://localhost/'))).toBe(
     'ws://localhost:8080/ws/room/r1?token=t',
   );
+  expect(socketUrl(room, 't', page('http://mygo.localhost/'))).toBe(
+    'ws://localhost:8080/ws/room/r1?token=t',
+  );
 });
 
 describe('findSession', () => {
   test('the host starts the room, then rejoins it with the kept token', async () => {
     const empty = server(null);
-    const started = await findSession('host', undefined, empty.client);
+    const started = joined(await findSession('host', undefined, empty.client));
     expect(started?.session?.guestToken).toBe('t1');
     expect(empty.calls).toEqual(['GET /api/v1/rooms/active', 'POST /api/v1/rooms']);
+    expect(storedHostToken()?.token).toBe('h1');
 
     const live = server(room);
-    expect((await findSession('host', undefined, live.client))?.session?.guestToken).toBe('t1');
+    expect(joined(await findSession('host', undefined, live.client))?.session?.guestToken).toBe(
+      't1',
+    );
     expect(live.calls).toEqual(['GET /api/v1/rooms/active']);
+  });
+
+  test('with the host PIN on, the host needs the token the PIN gets, which outlives a restart', async () => {
+    const locked = server(null, '4821');
+    expect(await findSession('host', undefined, locked.client)).toBe('pin');
+    await expect(enterHostPin('0000', locked.client)).rejects.toThrow('That is not the host PIN.');
+    expect(storedHostToken()).toBeUndefined();
+    await enterHostPin('4821', locked.client);
+    expect(joined(await findSession('host', undefined, locked.client))?.session?.guestId).toBe(
+      'host',
+    );
+    expect(locked.calls).toEqual([
+      'GET /api/v1/rooms/active',
+      'POST /api/v1/rooms',
+      'POST /api/v1/auth/host-pin {"pin":"0000"}',
+      'POST /api/v1/auth/host-pin {"pin":"4821"}',
+      'GET /api/v1/rooms/active',
+      'POST /api/v1/rooms (Bearer h1)',
+    ]);
+
+    // The server restarted: the kept token hosts its new room, with no PIN to type.
+    localStorage.removeItem('encore:room-host');
+    const restarted = server(null, '4821');
+    expect(joined(await findSession('host', undefined, restarted.client))?.room.id).toBe('r1');
+    expect(restarted.calls).toEqual(['GET /api/v1/rooms/active', 'POST /api/v1/rooms (Bearer h1)']);
+  });
+
+  test('a guest’s phone hosts as the same guest with the token, and keeps that session', async () => {
+    const s = server(room, '4821');
+    expect(joined(await findSession('guest', profile, s.client))?.session?.guestToken).toBe('t1');
+    await enterHostPin('4821', s.client);
+    const session = await becomeHost('guest', profile, s.client);
+    expect(s.calls.at(-1)).toBe(
+      `POST /api/v1/rooms (Bearer h1) ${JSON.stringify({ ...profile, guestToken: 't1' })}`,
+    );
+    expect(joined(await findSession('guest', profile, s.client))?.session).toEqual(session);
+    localStorage.clear();
+    await expect(becomeHost('guest', profile, s.client)).rejects.toThrow('host PIN is on');
   });
 
   test('a guest joins with their profile, and again once the room is a new one', async () => {
     const first = server(room);
-    expect((await findSession('guest', profile, first.client))?.session?.guestId).toBe('g2');
-    expect(first.calls).toEqual(['GET /api/v1/rooms/active', 'POST /api/v1/rooms/r1/join']);
-    expect((await findSession('guest', profile, first.client))?.session?.guestToken).toBe('t1');
+    expect(joined(await findSession('guest', profile, first.client))?.session?.guestId).toBe('g2');
+    expect(first.calls).toEqual([
+      'GET /api/v1/rooms/active',
+      `POST /api/v1/rooms/r1/join ${JSON.stringify(profile)}`,
+    ]);
+    expect(joined(await findSession('guest', profile, first.client))?.session?.guestToken).toBe(
+      't1',
+    );
 
     const restarted = server({ ...room, id: 'r2' });
-    expect((await findSession('guest', profile, restarted.client))?.room.id).toBe('r2');
-    expect(restarted.calls).toEqual(['GET /api/v1/rooms/active', 'POST /api/v1/rooms/r2/join']);
+    expect(joined(await findSession('guest', profile, restarted.client))?.room.id).toBe('r2');
+    expect(restarted.calls).toEqual([
+      'GET /api/v1/rooms/active',
+      `POST /api/v1/rooms/r2/join ${JSON.stringify(profile)}`,
+    ]);
   });
 
   test('a guest or the Stage waits while there is no room', async () => {
@@ -213,7 +290,32 @@ test('a guest joins, follows the room, and joins again when the room forgets its
   FakeSocket.all[1]!.close();
   document.dispatchEvent(new Event('visibilitychange'));
   await waitFor(() => expect(FakeSocket.all[2]).toBeDefined());
-  expect(calls.filter((call) => call.endsWith('/join'))).toHaveLength(2);
+  expect(calls.filter((call) => call.includes('/join'))).toHaveLength(2);
   expect(FakeSocket.all[2]!.url).toEndWith('?token=t2');
+  connection.close();
+});
+
+test('the host waits for the PIN, then rejoins with the token it got', async () => {
+  FakeSocket.all = [];
+  const { client } = server(room, '4821');
+  const views: RoomView[] = [];
+  const connection = connectRoom(
+    'host',
+    () => undefined,
+    (view) => views.push(view),
+    {
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+      client,
+    },
+  );
+  await waitFor(() => expect(views.at(-1)?.status).toBe('pin'));
+  expect(FakeSocket.all).toHaveLength(0);
+
+  await enterHostPin('4821', client);
+  connection.rejoin();
+  await waitFor(() => expect(FakeSocket.all[0]?.readyState).toBe(FakeSocket.OPEN));
+  expect(FakeSocket.all[0]!.url).toEndWith('?token=t1');
+  FakeSocket.all[0]!.serve('room.snapshot', snapshot);
+  expect(views.at(-1)?.status).toBe('live');
   connection.close();
 });

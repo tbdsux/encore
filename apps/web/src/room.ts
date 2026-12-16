@@ -3,14 +3,14 @@
  * hub sends: queue, song being sung, guests, settings and the playback clock.
  */
 import type { components } from '@encore/protocol';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { api } from './api';
+import { api, onHostTokenChange, storedHostToken, storeHostToken } from './api';
 
 export type Room = components['schemas']['Room'];
 export type RoomSettings = components['schemas']['RoomSettings'];
 export type Avatar = components['schemas']['Avatar'];
-type Session = components['schemas']['JoinResponse'];
+export type Session = components['schemas']['JoinResponse'];
 type OnlineCandidate = components['schemas']['OnlineCandidate'];
 
 /* Mirrors of asyncapi.yaml's schemas: the room's WebSocket payloads are not generated yet. */
@@ -71,8 +71,11 @@ export type Role = 'host' | 'guest' | 'stage';
 
 /** What the room looks like from this page. */
 export type RoomView = {
-  /** `waiting`: no room to join yet (the host hasn't opened Encore), or no server answers. */
-  status: 'connecting' | 'live' | 'waiting';
+  /**
+   * `waiting`: no room to join yet (the host hasn't opened Encore), or no server answers. `pin`:
+   * the Host PIN is on and this browser has no host token: the host enters the PIN, then rejoins.
+   */
+  status: 'connecting' | 'live' | 'waiting' | 'pin';
   room?: Room;
   /** This page's guest id and token; none for the Stage. */
   session?: Session;
@@ -129,23 +132,52 @@ async function activeRoom(client = api): Promise<Room | null> {
 }
 
 /**
+ * Hosts the party with this browser's host token, starting the room if there is none, and keeps
+ * the session as `role`'s: the Controller's as "Host", or a guest's phone's as `profile`. `null`
+ * when the Host PIN is on and the server didn't take the token.
+ */
+async function host(role: 'host' | 'guest', profile?: Profile, client = api) {
+  const token = storedHostToken();
+  // A guest of the room stays the same guest, its requests still its own.
+  const guestToken = storedSession(role)?.guestToken;
+  const { data, error, response } = await client.POST('/rooms', {
+    headers: token ? { Authorization: `Bearer ${token.token}` } : {},
+    body: profile || guestToken ? { ...profile, guestToken } : undefined,
+  });
+  if (response.status === 403) return null;
+  if (!data) throw new Error(error?.detail ?? 'Could not start the party room.');
+  storeSession(role, data);
+  if (data.hostToken) storeHostToken(data.hostToken);
+  return data;
+}
+
+/**
+ * Makes this page a host of the party with the host token from `enterHostPin`: a guest's phone
+ * (the same guest, or a new one as `profile`), or the Controller. The page then rejoins to use
+ * the session.
+ */
+export async function becomeHost(role: 'host' | 'guest', profile?: Profile, client = api) {
+  const session = await host(role, profile, client);
+  if (!session) throw new Error('The host PIN is on: enter it to host.');
+  return session;
+}
+
+/**
  * The room to connect to and who this page is in it: the session kept from the last visit when
  * its room is still the active one, else a new one (the host starts the room if there is none).
- * `null` when there is no room for a guest or the Stage yet.
+ * `null` when there is no room for a guest or the Stage yet; `pin` when the host needs the PIN.
  */
 export async function findSession(
   role: Role,
   profile?: Profile,
   client = api,
-): Promise<{ room: Room; session?: Session } | null> {
+): Promise<{ room: Room; session?: Session } | 'pin' | null> {
   const room = await activeRoom(client);
   const kept = storedSession(role);
   if (room && kept?.room.id === room.id) return { room, session: kept };
   if (role === 'host') {
-    const { data } = await client.POST('/rooms');
-    if (!data) throw new Error('Could not start the party room.');
-    storeSession(role, data);
-    return { room: data.room, session: data };
+    const session = await host(role, undefined, client);
+    return session ? { room: session.room, session } : 'pin';
   }
   if (!room) return null;
   if (role === 'stage' || !profile) return { room };
@@ -160,17 +192,19 @@ export async function findSession(
 
 /**
  * The room socket's address. Web pages reach it where they came from; the desktop app's pages
- * (`mygo:`, which carries no WebSockets) reach the app's own LAN server, on the port of its join URL.
+ * (`mygo://localhost`, or `http://mygo.localhost` on Windows, whose schemes carry no WebSockets)
+ * reach the app's own LAN server, on the port of its join URL.
  */
 export function socketUrl(
   room: Room,
   token: string | undefined,
   page = globalThis.location,
 ): string {
-  const origin =
-    page.protocol === 'https:' || page.protocol === 'http:'
-      ? `${page.protocol === 'https:' ? 'wss' : 'ws'}://${page.host}`
-      : `ws://localhost:${new URL(room.joinUrl).port || '80'}`;
+  const web =
+    (page.protocol === 'https:' || page.protocol === 'http:') && page.hostname !== 'mygo.localhost';
+  const origin = web
+    ? `${page.protocol === 'https:' ? 'wss' : 'ws'}://${page.host}`
+    : `ws://localhost:${new URL(room.joinUrl).port || '80'}`;
   const query = token ? `?token=${encodeURIComponent(token)}` : '';
   return `${origin}/ws/room/${encodeURIComponent(room.id)}${query}`;
 }
@@ -183,6 +217,8 @@ const STALE_AFTER_HIDDEN_MS = 5000;
 export type Connection = {
   /** Sends a command; false when the socket isn't open, so the caller can say so. */
   send: (type: string, payload: unknown) => boolean;
+  /** Connects again now, with the session kept by then (after `becomeHost`, say). */
+  rejoin: () => void;
   close: () => void;
 };
 
@@ -223,6 +259,10 @@ export function connectRoom(
       return failed();
     }
     if (closed) return;
+    if (found === 'pin') {
+      update({ status: 'pin', session: undefined, state: undefined });
+      return; // until the host enters the PIN and rejoins
+    }
     if (!found) {
       update({ status: 'waiting', room: undefined, state: undefined });
       return failed();
@@ -260,18 +300,20 @@ export function connectRoom(
     });
   }
 
+  const restart = () => {
+    const old = socket;
+    socket = undefined;
+    old?.close();
+    update({ status: 'connecting' });
+    reconnect(0);
+  };
   const onVisibility = () => {
     if (document.visibilityState === 'hidden') {
       hiddenAt = performance.now();
       return;
     }
     const stale = hiddenAt > 0 && performance.now() - hiddenAt >= STALE_AFTER_HIDDEN_MS;
-    if (socket?.readyState === WebSocketImpl.OPEN && !stale) return;
-    const old = socket;
-    socket = undefined;
-    old?.close();
-    update({ status: 'connecting' });
-    reconnect(0);
+    if (socket?.readyState !== WebSocketImpl.OPEN || stale) restart();
   };
   document.addEventListener('visibilitychange', onVisibility);
   void open();
@@ -282,6 +324,7 @@ export function connectRoom(
       socket.send(JSON.stringify({ type, payload }));
       return true;
     },
+    rejoin: restart,
     close() {
       closed = true;
       clearTimeout(retry);
@@ -291,7 +334,7 @@ export function connectRoom(
   };
 }
 
-export type RoomHandle = RoomView & { send: Connection['send'] };
+export type RoomHandle = RoomView & Pick<Connection, 'send' | 'rejoin'>;
 
 /**
  * This page in the party room, as `role`; a guest joins once `profile` is set. `send` keeps its
@@ -316,7 +359,17 @@ export function useRoom(role: Role, profile?: Profile | null): RoomHandle {
     (type, payload) => connection.current?.send(type, payload) ?? false,
     [],
   );
-  return { ...view, send };
+  const rejoin = useCallback(() => connection.current?.rejoin(), []);
+  return { ...view, send, rejoin };
+}
+
+/** This browser's host token, kept current (see `enterHostPin`). */
+export function useHostToken(): string | undefined {
+  return useSyncExternalStore(
+    onHostTokenChange,
+    () => storedHostToken()?.token,
+    () => undefined,
+  );
 }
 
 /** The room's song position, updated every frame while it plays. */

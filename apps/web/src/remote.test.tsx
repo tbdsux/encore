@@ -159,3 +159,68 @@ test('the queue shows everyone’s requests, and a guest removes only their own'
   fireEvent.click(queue.getByRole('button', { name: 'Remove Velvet Hour' }));
   expect(socket.sent).toEqual([{ type: 'queue.remove', payload: { queueItemId: 'q2' } }]);
 });
+
+/** What openapi-fetch resolves with for a problem answer. */
+const problem = (status: number, detail: string) => ({
+  error: { title: 'No', status, detail },
+  response: new Response(null, { status }),
+});
+
+test('a guest hosts with the host PIN: wrong PINs and a lockout say so, then skip and remove work', async () => {
+  const dana = { nickname: 'Dana', avatar: { emoji: '🐸', color: '#5fd38d' } };
+  localStorage.setItem('encore.guest', JSON.stringify(dana));
+  const hostToken = { token: 'h1', expiresAt: '2099-01-01T00:00:00Z' };
+  const pins = [
+    problem(403, 'That is not the host PIN.'),
+    problem(429, 'Too many wrong PINs: try again in 5 minutes.'),
+    { data: hostToken, response: new Response() },
+  ];
+  const post = (api.POST as unknown as ReturnType<typeof spyOn>).mockImplementation((async (
+    path: string,
+  ) => {
+    if (path === '/auth/host-pin') return pins.shift();
+    const guestToken = path === '/rooms' ? 'host-tok' : 'tok';
+    return { data: { guestId: 'g2', guestToken, room, hostToken }, response: new Response() };
+  }) as never);
+  renderRemote();
+  await waitFor(() => expect(FakeSocket.all[0]?.readyState).toBe(FakeSocket.OPEN));
+  const pinOn = { ...snapshot, settings: { ...snapshot.settings, hostPinEnabled: true } };
+  act(() => FakeSocket.all[0]!.serve('room.snapshot', pinOn));
+
+  // A guest has no host controls; the PIN is the way to them.
+  expect(screen.queryByRole('button', { name: 'Skip to the next song' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Host? Enter PIN' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Host the party' }));
+  const pin = dialog.getByLabelText('Host PIN');
+  fireEvent.change(pin, { target: { value: '0a00' } });
+  expect(pin).toHaveProperty('value', '000');
+  fireEvent.change(pin, { target: { value: '0000' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Host' }));
+  expect((await dialog.findByRole('alert')).textContent).toBe('That is not the host PIN.');
+  fireEvent.click(dialog.getByRole('button', { name: 'Host' }));
+  await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('5 minutes'));
+  fireEvent.change(pin, { target: { value: '4821' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Host' }));
+
+  // The phone hosts under its own name, then rejoins as the host.
+  await waitFor(() => expect(FakeSocket.all[1]?.readyState).toBe(FakeSocket.OPEN));
+  expect(post.mock.calls.at(-1)).toEqual([
+    '/rooms',
+    { headers: { Authorization: 'Bearer h1' }, body: { ...dana, guestToken: 'tok' } },
+  ]);
+  const socket = FakeSocket.all[1]!;
+  expect(socket.url).toEndWith('?token=host-tok');
+  const asHost = structuredClone(pinOn);
+  asHost.guests[1]!.deviceRole = 'host'; // Dana
+  act(() => socket.serve('room.snapshot', asHost));
+  expect(screen.getByText('Host')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Host? Enter PIN' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Skip to the next song' }));
+  fireEvent.click(screen.getByRole('button', { name: /Queue/ }));
+  const queue = within(await screen.findByRole('dialog', { name: 'Up next' }));
+  fireEvent.click(queue.getByRole('button', { name: 'Remove Second Verse' }));
+  expect(socket.sent).toEqual([
+    { type: 'playback.command', payload: { action: 'next' } },
+    { type: 'queue.remove', payload: { queueItemId: 'q3' } },
+  ]);
+});

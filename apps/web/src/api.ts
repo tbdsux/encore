@@ -1,14 +1,93 @@
 import type { components, Lyrics, Manifest, paths, Pitch } from '@encore/protocol';
 import { queryOptions } from '@tanstack/react-query';
-import createClient from 'openapi-fetch';
+import createClient, { type Middleware } from 'openapi-fetch';
 
 import type { QueueItem } from './room';
 
 export type SystemInfo = components['schemas']['SystemInfo'];
 export type OnlineCandidate = components['schemas']['OnlineCandidate'];
+export type AuthToken = components['schemas']['AuthToken'];
 
 /** Typed `/api/v1` client; the Vite dev server proxies it to the Go core on :8080. */
 export const api = createClient<paths>({ baseUrl: '/api/v1' });
+
+/*
+ * The host token (plan §8.3): with the Host PIN on, the routes that change the library or the
+ * server want it. This browser keeps it until it expires and sends it with every request.
+ */
+const HOST_TOKEN_KEY = 'encore:host-token';
+/** A token this close to expiring is renewed by the next request that sends it. */
+const RENEW_WITHIN_MS = 12 * 60 * 60_000;
+const hostTokenListeners = new Set<() => void>();
+
+/** This browser's host token, while it lasts. */
+export function storedHostToken(): AuthToken | undefined {
+  try {
+    const saved: AuthToken | null = JSON.parse(localStorage.getItem(HOST_TOKEN_KEY) ?? 'null');
+    return typeof saved?.token === 'string' && Date.parse(saved.expiresAt) > Date.now()
+      ? saved
+      : undefined;
+  } catch {
+    return undefined; // storage blocked or corrupt
+  }
+}
+
+export function storeHostToken(token: AuthToken | undefined) {
+  try {
+    if (token) localStorage.setItem(HOST_TOKEN_KEY, JSON.stringify(token));
+    else localStorage.removeItem(HOST_TOKEN_KEY);
+  } catch {
+    // storage blocked: the host types the PIN again on the next visit
+  }
+  for (const listener of hostTokenListeners) listener();
+}
+
+/** Calls `listener` when the host token changes; returns the unsubscribe. */
+export function onHostTokenChange(listener: () => void): () => void {
+  hostTokenListeners.add(listener);
+  return () => hostTokenListeners.delete(listener);
+}
+
+let renewing: Promise<void> | undefined;
+
+/** Swaps `token` for a fresh one; drops it when the server no longer takes it. */
+function renewHostToken(token: string, client = api): Promise<void> {
+  renewing ??= (async () => {
+    try {
+      const { data, response } = await client.POST('/auth/host-pin', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {},
+      });
+      if (data) storeHostToken(data);
+      else if (response.status < 500) storeHostToken(undefined);
+    } catch {
+      // offline: the next request tries again
+    } finally {
+      renewing = undefined;
+    }
+  })();
+  return renewing;
+}
+
+/** Sends the host token with requests that carry no other, and renews it as it ages. */
+export const hostTokenMiddleware: Middleware = {
+  onRequest({ request }) {
+    const token = storedHostToken();
+    if (!token || request.headers.has('Authorization')) return;
+    request.headers.set('Authorization', `Bearer ${token.token}`);
+    if (Date.parse(token.expiresAt) - Date.now() < RENEW_WITHIN_MS)
+      void renewHostToken(token.token);
+    return request;
+  },
+};
+api.use(hostTokenMiddleware);
+
+/** Swaps the host PIN for a host token, which this browser keeps; throws what went wrong. */
+export async function enterHostPin(pin: string, client = api): Promise<void> {
+  const { data, error } = await client.POST('/auth/host-pin', { body: { pin } });
+  if (!data) throw new Error(error?.detail ?? 'Couldn’t check the PIN. Try again.');
+  storeHostToken(data);
+}
 
 /**
  * Server capabilities, or `null` when no Encore server answers: offline, the Go core not running,

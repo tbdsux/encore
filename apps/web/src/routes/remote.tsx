@@ -2,6 +2,9 @@ import type { Manifest } from '@encore/protocol';
 import {
   Button,
   cn,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
   DiscArt,
   focusRing,
   Sheet,
@@ -13,10 +16,18 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { songSearchQuery } from '../api';
+import { enterHostPin, songSearchQuery } from '../api';
 import { Avatar, coverUrl, itemCover } from '../components';
-import { PlusIcon, QueueIcon, RemoveIcon, SearchIcon } from '../icons';
-import { guestById, type Profile, type QueueItem, type RoomHandle, useRoom } from '../room';
+import { HostPinForm } from '../host';
+import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon } from '../icons';
+import {
+  becomeHost,
+  guestById,
+  type Profile,
+  type QueueItem,
+  type RoomHandle,
+  useRoom,
+} from '../room';
 
 export const Route = createFileRoute('/remote')({ component: Remote });
 
@@ -144,8 +155,11 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   const results = search.data ?? [];
   const { state } = room;
   const me = room.session?.guestId;
+  // A guest who entered the host PIN runs the queue from here too (plan §8.3).
+  const isHost = guestById(state, me ?? '')?.deviceRole === 'host';
   const queue = state?.queue ?? [];
   const current = state?.current;
+  const [hosting, setHosting] = useState(false);
 
   const add = (song: Manifest) => {
     if (!room.send('queue.add', { sourceType: 'local', songId: song.id })) {
@@ -167,6 +181,37 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
             <span className="text-sm text-fg-secondary">Singing as</span>
             <span className="font-display text-xl leading-tight font-bold">{profile.nickname}</span>
           </p>
+          {isHost ? (
+            <span className="ml-auto rounded-full bg-accent-soft px-3 py-1 text-sm font-semibold text-accent-solid">
+              Host
+            </span>
+          ) : (
+            state?.settings.hostPinEnabled && (
+              <Dialog open={hosting} onOpenChange={setHosting}>
+                <DialogTrigger render={<Button size="sm" variant="ghost" className="ml-auto" />}>
+                  Host? Enter PIN
+                </DialogTrigger>
+                <DialogContent
+                  title="Host the party"
+                  description="With the host PIN, this phone skips songs and manages everyone’s requests."
+                >
+                  <HostPinForm
+                    label="Host PIN"
+                    action="Host"
+                    submit={async (pin) => {
+                      await enterHostPin(pin);
+                      await becomeHost('guest', profile);
+                      room.rejoin();
+                    }}
+                    onDone={() => {
+                      setHosting(false);
+                      toast.add({ title: 'You’re a host now' });
+                    }}
+                  />
+                </DialogContent>
+              </Dialog>
+            )
+          )}
         </header>
         {room.status !== 'live' && (
           <output className="mt-4 block rounded-md bg-surface-raised px-4 py-3 text-fg-secondary">
@@ -240,6 +285,17 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
           ) : (
             <p className="min-w-0 flex-1 truncate pl-4 text-fg-secondary">Nothing playing yet</p>
           )}
+          {isHost && current && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-touch shrink-0"
+              aria-label="Skip to the next song"
+              onClick={() => room.send('playback.command', { action: 'next' })}
+            >
+              <NextIcon />
+            </Button>
+          )}
           <Sheet>
             <SheetTrigger render={<Button size="lg" variant="secondary" className="px-4" />}>
               <QueueIcon />
@@ -250,6 +306,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
               <QueueList
                 items={queue}
                 room={room}
+                isHost={isHost}
                 onRemove={(item) => room.send('queue.remove', { queueItemId: item.id })}
               />
             </SheetContent>
@@ -297,10 +354,12 @@ function SongTile({ song, onAdd }: { song: Manifest; onAdd: (song: Manifest) => 
 function QueueList({
   items,
   room,
+  isHost,
   onRemove,
 }: {
   items: QueueItem[];
   room: RoomHandle;
+  isHost: boolean;
   onRemove: (item: QueueItem) => void;
 }) {
   if (items.length === 0) {
@@ -321,8 +380,8 @@ function QueueList({
                 {mine ? 'You' : item.singerName}
               </span>
             </p>
-            {/* Guests may remove only their own requests (plan §13.2). */}
-            {mine && (
+            {/* Guests may remove only their own requests; a host, anyone's (plan §13.2). */}
+            {(mine || isHost) && (
               <Button
                 size="icon"
                 variant="ghost"
