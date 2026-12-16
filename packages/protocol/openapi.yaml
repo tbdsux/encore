@@ -182,26 +182,6 @@ paths:
           description: Marked reviewed.
         default: { $ref: '#/components/responses/Problem' }
 
-  /songs/{id}/resync:
-    parameters:
-      - $ref: '#/components/parameters/SongId'
-    post:
-      operationId: resyncSong
-      tags: [jobs]
-      summary: Align a song's lyrics to its stems again, without separating it again.
-      description: Queues an align-only `ai_upgrade` job at the front of the queue (`AiJobRequest.alignOnly`). With `lyricOffsetMs` (within a minute either way) the song's nudge is set to it first; the job moves the lyrics, and their line-timed source, by the nudge and then resets it to 0. Word-timed lyrics without a source (`lyrics.line.json`) get one from their lines first. Answers 404 for an unknown song, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker.
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/LyricOffsetUpdate' }
-      responses:
-        '202':
-          description: AI job queued or reprioritized.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Job' }
-        default: { $ref: '#/components/responses/Problem' }
-
   /songs/{id}/lyrics:
     parameters:
       - $ref: '#/components/parameters/SongId'
@@ -219,18 +199,15 @@ paths:
       operationId: replaceSongLyrics
       tags: [songs]
       summary: Replace a song's lyrics with another LRCLIB record or the user's own `.lrc`.
-      description: The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), `reviewed` is cleared, and an align-only `ai_upgrade` is queued to word-sync them. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker or LRCLIB cannot be reached.
+      description: The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), and `reviewed`, `alignment` and `capabilities.hasWordSync` are cleared. The `ai-separator` CLI (`tools/ai-separator`) word-syncs them; Encore picks its output up on the next folder rescan. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle and 503 when LRCLIB cannot be reached.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LyricsReplace' }
       responses:
-        '202':
-          description: The lyrics are saved; their AI job, queued or reprioritized.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Job' }
+        '204':
+          description: The lyrics are saved.
         default: { $ref: '#/components/responses/Problem' }
 
   /songs/{id}/lyrics/candidates:
@@ -413,11 +390,11 @@ paths:
     get:
       operationId: listJobs
       tags: [jobs]
-      summary: Recent download and AI jobs, newest first.
-      description: Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Without the AI worker, AI jobs are left out; they wait for a run that has it. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
+      summary: Recent download jobs, newest first.
+      description: Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
       responses:
         '200':
-          description: Download and AI jobs.
+          description: Download jobs.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/JobList' }
@@ -447,7 +424,7 @@ paths:
       operationId: cancelJobs
       tags: [jobs]
       summary: Stop all queued and running jobs, or those of one pack.
-      description: With `pack`, cancels the downloads of the pack's entries and the `ai_upgrade` jobs of their songs. Answers 404 for an unknown pack.
+      description: With `pack`, cancels the downloads of the pack's entries. Answers 404 for an unknown pack.
       requestBody:
         content:
           application/json:
@@ -465,50 +442,13 @@ paths:
       operationId: retryFailedJobs
       tags: [jobs]
       summary: Queue every failed job again, with its attempts reset.
-      description: A failed job that a newer job for the same song or catalog entry replaced stays failed, and so do AI jobs while the server has no AI worker.
+      description: A failed job that a newer job for the same song or catalog entry replaced stays failed.
       responses:
         '200':
           description: The jobs queued again.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/JobList' }
-        default: { $ref: '#/components/responses/Problem' }
-
-  /jobs/ai/{songId}/upgrade-now:
-    parameters:
-      - name: songId
-        in: path
-        required: true
-        schema: { $ref: '#/components/schemas/SongId' }
-    post:
-      operationId: upgradeSongNow
-      tags: [jobs]
-      summary: Prioritize stem separation and lyric word sync for one song.
-      description: Queues an `ai_upgrade` job at the front of the queue, or moves the song's queued one there. Answers 409 when the song is not a folder `.ksong` bundle and 503 when the server has no AI worker.
-      responses:
-        '202':
-          description: AI job queued or reprioritized.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Job' }
-        default: { $ref: '#/components/responses/Problem' }
-
-  /jobs/ai/policy:
-    patch:
-      operationId: updateAiPolicy
-      tags: [jobs]
-      summary: Pause or resume the Smart Idle Queue.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/AiPolicy' }
-      responses:
-        '200':
-          description: Current policy.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AiPolicy' }
         default: { $ref: '#/components/responses/Problem' }
 
   /catalog/packs:
@@ -646,7 +586,7 @@ paths:
     get:
       operationId: searchCatalog
       tags: [catalog]
-      summary: Catalog songs with their fetch and upgrade status.
+      summary: Catalog songs with their fetch status.
       parameters:
         - name: q
           in: query
@@ -737,14 +677,14 @@ paths:
       operationId: fetchCatalogEntry
       tags: [catalog]
       summary: Fetch a catalog song into the music folder.
-      description: Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle and then queues its `ai_upgrade`. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
+      description: Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
       requestBody:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CatalogFetch' }
       responses:
         '202':
-          description: The entry's queued or running download job; when the entry already has a song, the song's queued or running `ai_upgrade` job, or a `done` job naming the song.
+          description: The entry's queued or running download job, or, when the entry already has a song, a `done` job naming the song.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Job' }
@@ -977,31 +917,12 @@ components:
         capabilities:
           type: object
           additionalProperties: false
-          required:
-            [
-              ytDlpAvailable,
-              aiWorkerOnline,
-              lrclibMirrorReady,
-              hostPinEnabled,
-              guestDownloadsAllowed,
-            ]
+          required: [ytDlpAvailable, lrclibMirrorReady, hostPinEnabled, guestDownloadsAllowed]
           properties:
             ytDlpAvailable: { type: boolean }
-            aiWorkerOnline: { type: boolean, description: aiWorker.state is ready }
             lrclibMirrorReady: { type: boolean }
             hostPinEnabled: { type: boolean }
             guestDownloadsAllowed: { type: boolean }
-        aiWorker:
-          type: object
-          additionalProperties: false
-          required: [state]
-          properties:
-            state: { type: string, enum: ['off', checking, ready, broken] }
-            device: { type: string, description: 'cuda, mps or cpu' }
-            error: { type: string, description: One sentence for the user when broken. }
-            modelsMissing:
-              type: boolean
-              description: The first job downloads the models (about 2.8 GB).
         ytDlpVersion: { type: string }
         musicFolder: { type: boolean, description: A music folder is set and reachable. }
 
@@ -1146,8 +1067,8 @@ components:
       required: [id, type, status]
       properties:
         id: { type: string }
-        type: { enum: [offline_download, ai_upgrade] }
-        status: { enum: [queued, paused_party_active, running, done, failed, cancelled] }
+        type: { enum: [offline_download] }
+        status: { enum: [queued, running, done, failed, cancelled] }
         songId: { $ref: '#/components/schemas/SongId' }
         catalogId:
           type: string
@@ -1170,48 +1091,6 @@ components:
         existing:
           type: boolean
           description: Set on the `done` job Save Offline answers when the track was already in the library.
-        resync:
-          type: boolean
-          description: Set on an `ai_upgrade` that re-syncs the lyrics with the song's existing stems instead of splitting it.
-        assets:
-          description: Files a done `ai_upgrade` job wrote into the bundle, for the core to merge into its manifest.
-          $ref: './schemas/manifest.schema.json#/$defs/assets'
-        capabilities:
-          description: Manifest capability flags a done `ai_upgrade` job sets.
-          type: object
-          additionalProperties: false
-          properties:
-            hasThreeStems: { type: boolean }
-            hasTwoStems: { type: boolean }
-            hasWordSync: { type: boolean }
-        alignment:
-          description: Set by a done `ai_upgrade` job whose lyrics were aligned.
-          $ref: './schemas/manifest.schema.json#/$defs/alignment'
-        warnings:
-          description: Set by a done `ai_upgrade` job, for the manifest's `warnings`; empty when nothing went wrong.
-          type: array
-          items: { type: string, minLength: 1 }
-
-    AiJobRequest:
-      description: |
-        What `core/ai` sends the AI worker on stdin for one `ai_upgrade` job (workers/ai-separator/README.md); the worker prints a `Job` on stdout.
-        The worker word-aligns the bundle's line-timed source lyrics (`lyrics.line.json`, kept beside `lyrics.json`) and writes `lyrics.json`.
-      type: object
-      additionalProperties: false
-      required: [id, songId, bundlePath]
-      properties:
-        id: { type: string, minLength: 1, description: The `jobs` row id. }
-        songId: { $ref: '#/components/schemas/SongId' }
-        bundlePath:
-          type: string
-          minLength: 1
-          description: Absolute path of the folder bundle as the worker sees it.
-        lyricOffsetMs:
-          type: integer
-          description: The song's lyric nudge; every source stamp moves by it before aligning. The worker leaves `lyrics.line.json` as it is; after a job that aligned, `core/ai` moves it by the nudge and resets the nudge to 0.
-        alignOnly:
-          type: boolean
-          description: A re-sync. Reuse the stems and only align the lyrics again; a word-timed `lyrics.json` without `lyrics.line.json` first gives its line timing as the source.
 
     CancelJobsRequest:
       type: object
@@ -1294,11 +1173,10 @@ components:
         - `queued`, `fetching`: its `offline_download` job is queued or running, also one replacing its song with an upload the user picked (`songId` is the song until it is replaced).
         - `unavailable`: no synced lyrics or no matching upload was found (`error` says which); fetching may be retried.
         - `failed`: the fetch broke otherwise (`error`); fetching retries.
-        - `in_library`: a song is linked but has no stems and no `ai_upgrade` job is queued or running (no AI worker, the upgrade was cancelled, or it failed: `error` holds why).
-        - `upgrading`: an `ai_upgrade` job for its song is queued or running.
+        - `in_library`: a song is linked but has no stems yet: the `ai-separator` CLI (`tools/ai-separator`) splits it and word-syncs its lyrics.
         - `ready`: the song has stems and, when it has lyrics, word sync that kept at least 80% of the lines.
         - `needs_review`: the song has stems but no word sync, or word sync kept under 80% of the lines.
-      enum: [new, queued, fetching, unavailable, failed, in_library, upgrading, ready, needs_review]
+      enum: [new, queued, fetching, unavailable, failed, in_library, ready, needs_review]
 
     CatalogEntry:
       type: object
@@ -1326,7 +1204,7 @@ components:
         songId: { $ref: '#/components/schemas/SongId' }
         error:
           type: string
-          description: Why the last fetch or upgrade found nothing or failed; for a song, why an upload picked to replace it could not, until the next fetch.
+          description: Why the last fetch found nothing or failed, or why the song needs review; for a song, why an upload picked to replace it could not, until the next fetch.
         capabilities:
           description: The linked song's manifest capabilities.
           $ref: './schemas/manifest.schema.json#/$defs/capabilities'
@@ -1335,7 +1213,7 @@ components:
           $ref: './schemas/manifest.schema.json#/$defs/alignment'
         durationMs: { type: integer, minimum: 1, description: "The linked song's length." }
         job:
-          description: The entry's queued or running job, its `offline_download`, else its song's `ai_upgrade`.
+          description: The entry's queued or running `offline_download`.
           type: object
           additionalProperties: false
           required: [status, ahead]
@@ -1392,13 +1270,6 @@ components:
       required: [results]
       properties:
         results: { type: array, items: { $ref: '#/components/schemas/CatalogMore' } }
-
-    AiPolicy:
-      type: object
-      additionalProperties: false
-      required: [paused]
-      properties:
-        paused: { type: boolean, description: 'Hold the Smart Idle Queue even when idle.' }
 
     Avatar:
       type: object

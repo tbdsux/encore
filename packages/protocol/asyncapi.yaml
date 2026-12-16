@@ -66,7 +66,6 @@ channels:
       partyReactionBroadcast: { $ref: '#/components/messages/partyReactionBroadcast' }
       partySfxPlay: { $ref: '#/components/messages/partySfxPlay' }
       downloadProgress: { $ref: '#/components/messages/downloadProgress' }
-      aiJobStatus: { $ref: '#/components/messages/aiJobStatus' }
       quizRoundStart: { $ref: '#/components/messages/quizRoundStart' }
       quizRoundReveal: { $ref: '#/components/messages/quizRoundReveal' }
       quizLeaderboard: { $ref: '#/components/messages/quizLeaderboard' }
@@ -102,7 +101,6 @@ operations:
       - $ref: '#/channels/room/messages/partyReactionBroadcast'
       - $ref: '#/channels/room/messages/partySfxPlay'
       - $ref: '#/channels/room/messages/downloadProgress'
-      - $ref: '#/channels/room/messages/aiJobStatus'
       - $ref: '#/channels/room/messages/quizRoundStart'
       - $ref: '#/channels/room/messages/quizRoundReveal'
       - $ref: '#/channels/room/messages/quizLeaderboard'
@@ -288,10 +286,6 @@ components:
           jobId: { type: string }
           songId: { type: string }
           progress: { type: number, minimum: 0, maximum: 1 }
-    aiJobStatus:
-      name: ai.job_status
-      summary: Smart Idle Queue job status change.
-      payload: { $ref: './openapi.yaml#/components/schemas/Job' }
     quizRoundStart:
       name: quiz.round_start
       summary: Start a Party Quiz round on the Stage and phones.

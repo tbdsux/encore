@@ -40,7 +40,7 @@ export interface Line {
   lane: 0 | 1;
   text: string;
   /**
-   * Set by AI word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
+   * Set by the ai-separator CLI's word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
    */
   timing?: 'word' | 'line';
   /**

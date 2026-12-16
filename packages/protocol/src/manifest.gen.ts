@@ -64,7 +64,7 @@ export interface Manifest {
    */
   reviewed?: boolean;
   /**
-   * What the last AI upgrade could not do without failing, e.g. word sync.
+   * What the last ai-separator run (tools/ai-separator) could not do without failing, e.g. word sync.
    */
   warnings?: string[];
   assets: Assets;
@@ -97,7 +97,7 @@ export interface Capabilities {
   videoHasBurnedLyrics: boolean;
 }
 /**
- * Lyric lines the AI worker tried to word-align, and how many it kept.
+ * Lyric lines the ai-separator CLI tried to word-align, and how many it kept.
  */
 export interface Alignment {
   lines: number;

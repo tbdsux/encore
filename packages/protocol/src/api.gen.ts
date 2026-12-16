@@ -121,28 +121,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/songs/{id}/resync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["SongId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Align a song's lyrics to its stems again, without separating it again.
-         * @description Queues an align-only `ai_upgrade` job at the front of the queue (`AiJobRequest.alignOnly`). With `lyricOffsetMs` (within a minute either way) the song's nudge is set to it first; the job moves the lyrics, and their line-timed source, by the nudge and then resets it to 0. Word-timed lyrics without a source (`lyrics.line.json`) get one from their lines first. Answers 404 for an unknown song, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker.
-         */
-        post: operations["resyncSong"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/songs/{id}/lyrics": {
         parameters: {
             query?: never;
@@ -155,7 +133,7 @@ export interface paths {
         get: operations["getSongLyrics"];
         /**
          * Replace a song's lyrics with another LRCLIB record or the user's own `.lrc`.
-         * @description The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), `reviewed` is cleared, and an align-only `ai_upgrade` is queued to word-sync them. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle or its `ai_upgrade` is running (its worker has read what it aligns) and 503 when the server has no AI worker or LRCLIB cannot be reached.
+         * @description The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), and `reviewed`, `alignment` and `capabilities.hasWordSync` are cleared. The `ai-separator` CLI (`tools/ai-separator`) word-syncs them; Encore picks its output up on the next folder rescan. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle and 503 when LRCLIB cannot be reached.
          */
         put: operations["replaceSongLyrics"];
         post?: never;
@@ -363,8 +341,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Recent download and AI jobs, newest first.
-         * @description Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Without the AI worker, AI jobs are left out; they wait for a run that has it. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
+         * Recent download jobs, newest first.
+         * @description Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
          */
         get: operations["listJobs"];
         put?: never;
@@ -408,7 +386,7 @@ export interface paths {
         put?: never;
         /**
          * Stop all queued and running jobs, or those of one pack.
-         * @description With `pack`, cancels the downloads of the pack's entries and the `ai_upgrade` jobs of their songs. Answers 404 for an unknown pack.
+         * @description With `pack`, cancels the downloads of the pack's entries. Answers 404 for an unknown pack.
          */
         post: operations["cancelJobs"];
         delete?: never;
@@ -428,52 +406,13 @@ export interface paths {
         put?: never;
         /**
          * Queue every failed job again, with its attempts reset.
-         * @description A failed job that a newer job for the same song or catalog entry replaced stays failed, and so do AI jobs while the server has no AI worker.
+         * @description A failed job that a newer job for the same song or catalog entry replaced stays failed.
          */
         post: operations["retryFailedJobs"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/jobs/ai/{songId}/upgrade-now": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                songId: components["schemas"]["id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Prioritize stem separation and lyric word sync for one song.
-         * @description Queues an `ai_upgrade` job at the front of the queue, or moves the song's queued one there. Answers 409 when the song is not a folder `.ksong` bundle and 503 when the server has no AI worker.
-         */
-        post: operations["upgradeSongNow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/jobs/ai/policy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Pause or resume the Smart Idle Queue. */
-        patch: operations["updateAiPolicy"];
         trace?: never;
     };
     "/catalog/packs": {
@@ -602,7 +541,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Catalog songs with their fetch and upgrade status. */
+        /** Catalog songs with their fetch status. */
         get: operations["searchCatalog"];
         put?: never;
         post?: never;
@@ -665,7 +604,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch a catalog song into the music folder.
-         * @description Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle and then queues its `ai_upgrade`. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
+         * @description Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
          */
         post: operations["fetchCatalogEntry"];
         delete?: never;
@@ -841,21 +780,9 @@ export interface components {
             serverVersion: string;
             capabilities: {
                 ytDlpAvailable: boolean;
-                /** @description aiWorker.state is ready */
-                aiWorkerOnline: boolean;
                 lrclibMirrorReady: boolean;
                 hostPinEnabled: boolean;
                 guestDownloadsAllowed: boolean;
-            };
-            aiWorker?: {
-                /** @enum {string} */
-                state: "off" | "checking" | "ready" | "broken";
-                /** @description cuda, mps or cpu */
-                device?: string;
-                /** @description One sentence for the user when broken. */
-                error?: string;
-                /** @description The first job downloads the models (about 2.8 GB). */
-                modelsMissing?: boolean;
             };
             ytDlpVersion?: string;
             /** @description A music folder is set and reachable. */
@@ -945,9 +872,9 @@ export interface components {
         Job: {
             id: string;
             /** @enum {unknown} */
-            type: "offline_download" | "ai_upgrade";
+            type: "offline_download";
             /** @enum {unknown} */
-            status: "queued" | "paused_party_active" | "running" | "done" | "failed" | "cancelled";
+            status: "queued" | "running" | "done" | "failed" | "cancelled";
             songId?: components["schemas"]["id"];
             /** @description The catalog entry an `offline_download` job fetches. */
             catalogId?: string;
@@ -970,35 +897,6 @@ export interface components {
             attempts?: number;
             /** @description Set on the `done` job Save Offline answers when the track was already in the library. */
             existing?: boolean;
-            /** @description Set on an `ai_upgrade` that re-syncs the lyrics with the song's existing stems instead of splitting it. */
-            resync?: boolean;
-            /** @description Files a done `ai_upgrade` job wrote into the bundle, for the core to merge into its manifest. */
-            assets?: components["schemas"]["assets"];
-            /** @description Manifest capability flags a done `ai_upgrade` job sets. */
-            capabilities?: {
-                hasThreeStems?: boolean;
-                hasTwoStems?: boolean;
-                hasWordSync?: boolean;
-            };
-            /** @description Set by a done `ai_upgrade` job whose lyrics were aligned. */
-            alignment?: components["schemas"]["alignment"];
-            /** @description Set by a done `ai_upgrade` job, for the manifest's `warnings`; empty when nothing went wrong. */
-            warnings?: string[];
-        };
-        /**
-         * @description What `core/ai` sends the AI worker on stdin for one `ai_upgrade` job (workers/ai-separator/README.md); the worker prints a `Job` on stdout.
-         *     The worker word-aligns the bundle's line-timed source lyrics (`lyrics.line.json`, kept beside `lyrics.json`) and writes `lyrics.json`.
-         */
-        AiJobRequest: {
-            /** @description The `jobs` row id. */
-            id: string;
-            songId: components["schemas"]["id"];
-            /** @description Absolute path of the folder bundle as the worker sees it. */
-            bundlePath: string;
-            /** @description The song's lyric nudge; every source stamp moves by it before aligning. The worker leaves `lyrics.line.json` as it is; after a job that aligned, `core/ai` moves it by the nudge and resets the nudge to 0. */
-            lyricOffsetMs?: number;
-            /** @description A re-sync. Reuse the stems and only align the lyrics again; a word-timed `lyrics.json` without `lyrics.line.json` first gives its line timing as the source. */
-            alignOnly?: boolean;
         };
         CancelJobsRequest: {
             /** @description Only the jobs of this pack's entries (a `CatalogPack` id). */
@@ -1044,13 +942,12 @@ export interface components {
          *     - `queued`, `fetching`: its `offline_download` job is queued or running, also one replacing its song with an upload the user picked (`songId` is the song until it is replaced).
          *     - `unavailable`: no synced lyrics or no matching upload was found (`error` says which); fetching may be retried.
          *     - `failed`: the fetch broke otherwise (`error`); fetching retries.
-         *     - `in_library`: a song is linked but has no stems and no `ai_upgrade` job is queued or running (no AI worker, the upgrade was cancelled, or it failed: `error` holds why).
-         *     - `upgrading`: an `ai_upgrade` job for its song is queued or running.
+         *     - `in_library`: a song is linked but has no stems yet: the `ai-separator` CLI (`tools/ai-separator`) splits it and word-syncs its lyrics.
          *     - `ready`: the song has stems and, when it has lyrics, word sync that kept at least 80% of the lines.
          *     - `needs_review`: the song has stems but no word sync, or word sync kept under 80% of the lines.
          * @enum {unknown}
          */
-        CatalogStatus: "new" | "queued" | "fetching" | "unavailable" | "failed" | "in_library" | "upgrading" | "ready" | "needs_review";
+        CatalogStatus: "new" | "queued" | "fetching" | "unavailable" | "failed" | "in_library" | "ready" | "needs_review";
         CatalogEntry: {
             /** @description Slug of artist and title, stable across packs and releases. */
             id: string;
@@ -1068,7 +965,7 @@ export interface components {
             user?: boolean;
             status: components["schemas"]["CatalogStatus"];
             songId?: components["schemas"]["id"];
-            /** @description Why the last fetch or upgrade found nothing or failed; for a song, why an upload picked to replace it could not, until the next fetch. */
+            /** @description Why the last fetch found nothing or failed, or why the song needs review; for a song, why an upload picked to replace it could not, until the next fetch. */
             error?: string;
             /** @description The linked song's manifest capabilities. */
             capabilities?: components["schemas"]["capabilities"];
@@ -1076,7 +973,7 @@ export interface components {
             alignment?: components["schemas"]["alignment"];
             /** @description The linked song's length. */
             durationMs?: number;
-            /** @description The entry's queued or running job, its `offline_download`, else its song's `ai_upgrade`. */
+            /** @description The entry's queued or running `offline_download`. */
             job?: {
                 /** @enum {unknown} */
                 status: "queued" | "running";
@@ -1112,10 +1009,6 @@ export interface components {
         };
         CatalogMoreList: {
             results: components["schemas"]["CatalogMore"][];
-        };
-        AiPolicy: {
-            /** @description Hold the Smart Idle Queue even when idle. */
-            paused: boolean;
         };
         Avatar: {
             emoji: string;
@@ -1220,7 +1113,7 @@ export interface components {
         };
         /**
          * Alignment
-         * @description Lyric lines the AI worker tried to word-align, and how many it kept.
+         * @description Lyric lines the ai-separator CLI tried to word-align, and how many it kept.
          */
         alignment: {
             lines: number;
@@ -1329,7 +1222,7 @@ export interface components {
             lane: 0 | 1;
             text: string;
             /**
-             * @description Set by AI word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
+             * @description Set by the ai-separator CLI's word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
              * @enum {unknown}
              */
             timing?: "word" | "line";
@@ -1639,33 +1532,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    resyncSong: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["SongId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["LyricOffsetUpdate"];
-            };
-        };
-        responses: {
-            /** @description AI job queued or reprioritized. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     getSongLyrics: {
         parameters: {
             query?: never;
@@ -1704,14 +1570,12 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The lyrics are saved; their AI job, queued or reprioritized. */
-            202: {
+            /** @description The lyrics are saved. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };
@@ -1961,7 +1825,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Download and AI jobs. */
+            /** @description Download jobs. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2037,54 +1901,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    upgradeSongNow: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                songId: components["schemas"]["id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description AI job queued or reprioritized. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    updateAiPolicy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AiPolicy"];
-            };
-        };
-        responses: {
-            /** @description Current policy. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AiPolicy"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2382,7 +2198,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry's queued or running download job; when the entry already has a song, the song's queued or running `ai_upgrade` job, or a `done` job naming the song. */
+            /** @description The entry's queued or running download job, or, when the entry already has a song, a `done` job naming the song. */
             202: {
                 headers: {
                     [name: string]: unknown;
