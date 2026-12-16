@@ -103,21 +103,14 @@ export async function fetchSystemInfo(client = api): Promise<SystemInfo | null> 
 }
 
 /**
- * Polls every 5 s while the server checks its AI worker, so the notice moves on by itself, and
- * every 30 s otherwise, so a tool installed or removed while Encore is open shows up: the desktop
+ * Polls every 30 s, so a tool installed or removed while Encore is open shows up: the desktop
  * webview refetches on no app switch.
  */
 export const systemInfoQuery = queryOptions({
   queryKey: ['system', 'info'],
   queryFn: () => fetchSystemInfo(),
-  refetchInterval: ({ state }) => (state.data?.aiWorker?.state === 'checking' ? 5000 : 30_000),
+  refetchInterval: 30_000,
 });
-
-export type AIWorker = NonNullable<SystemInfo['aiWorker']>;
-
-/** The server's AI worker; a server too old to report it says only whether it is online. */
-export const aiWorker = (info: SystemInfo): AIWorker =>
-  info.aiWorker ?? { state: info.capabilities.aiWorkerOnline ? 'ready' : 'off' };
 
 /** Narrows a library search (`genre`, `decade`, `duet` of `GET /songs/search`). */
 export type SongFilter = { genre?: string; decade?: string; duet?: boolean };
@@ -211,12 +204,12 @@ export const catalogPacksQuery = queryOptions({
 });
 
 /** Statuses the server is still working on. */
-const BUSY = new Set<CatalogStatus>(['queued', 'fetching', 'upgrading']);
+const BUSY = new Set<CatalogStatus>(['queued', 'fetching']);
 
 /**
- * Catalog songs that pass `filter`. Polls every 3 s while any of them is being fetched or
- * upgraded, and always under a status filter, which hides the songs still in the works until they
- * finish; else every 30 s, to see fetches another device started.
+ * Catalog songs that pass `filter`. Polls every 3 s while any of them is being fetched, and always
+ * under a status filter, which hides the songs still in the works until they finish; else every
+ * 30 s, to see fetches another device started and songs the ai-separator CLI split.
  */
 export const catalogQuery = (filter: CatalogFilter = {}) => {
   const query = { ...filter, q: filter.q?.trim() || undefined };
@@ -263,7 +256,7 @@ export async function addCatalogEntry(lrclibId: string, client = api): Promise<C
 }
 
 /**
- * Fetches a catalog song into the library; resolves with its download (or upgrade) job. With
+ * Fetches a catalog song into the library; resolves with its download job. With
  * `videoId` it downloads that upload, replacing the song the entry has.
  */
 export async function fetchCatalogEntry(id: string, videoId?: string, client = api): Promise<Job> {
@@ -319,19 +312,6 @@ export async function reviewSong(id: string, client = api): Promise<void> {
   if (!response.ok) throw new Error(error?.detail ?? 'Could not mark this song as checked.');
 }
 
-/**
- * Word-syncs a split song's lyrics again, without splitting it again; with `lyricOffsetMs` the
- * lyrics move by it first and the nudge goes back to 0.
- */
-export async function resyncSong(id: string, lyricOffsetMs?: number, client = api): Promise<Job> {
-  const { data, error } = await client.POST('/songs/{id}/resync', {
-    params: { path: { id } },
-    body: lyricOffsetMs === undefined ? undefined : { lyricOffsetMs },
-  });
-  if (!data) throw new Error(error?.detail ?? 'Could not re-sync this song.');
-  return data;
-}
-
 export type LyricsCandidate = components['schemas']['LyricsCandidate'];
 
 /** LRCLIB records of a library song within 2 s of its length, best first. */
@@ -349,20 +329,19 @@ export const lyricsCandidatesQuery = (id: string) =>
   });
 
 /**
- * Replaces a song's lyrics with an LRCLIB record or the text of an `.lrc` file, and queues their
- * word sync; resolves with that job.
+ * Replaces a song's lyrics with an LRCLIB record or the text of an `.lrc` file, line-timed until
+ * the ai-separator CLI word-syncs them.
  */
 export async function replaceLyrics(
   id: string,
   body: components['schemas']['LyricsReplace'],
   client = api,
-): Promise<Job> {
-  const { data, error } = await client.PUT('/songs/{id}/lyrics', {
+): Promise<void> {
+  const { error, response } = await client.PUT('/songs/{id}/lyrics', {
     params: { path: { id } },
     body,
   });
-  if (!data) throw new Error(error?.detail ?? 'Could not replace the lyrics.');
-  return data;
+  if (!response.ok) throw new Error(error?.detail ?? 'Could not replace the lyrics.');
 }
 
 /** Makes an empty pack of the user's own; resolves with it. */
@@ -437,7 +416,7 @@ export async function fetchCatalogPack(pack: string, client = api): Promise<Job[
 /** Jobs still to run or running. */
 export const isActive = (job: Job) => job.status === 'queued' || job.status === 'running';
 
-/** Recent download and AI jobs, newest first; polls every 3 s while any is queued or running. */
+/** Recent download jobs, newest first; polls every 3 s while any is queued or running. */
 export const jobsQuery = queryOptions({
   queryKey: ['jobs'],
   queryFn: async () => {
@@ -469,15 +448,6 @@ export async function retryFailed(client = api): Promise<Job[]> {
   return data.jobs;
 }
 
-/** Splits a library song into stems and word-syncs its lyrics next, ahead of other AI jobs. */
-export async function upgradeNow(songId: string, client = api): Promise<Job> {
-  const { data, error } = await client.POST('/jobs/ai/{songId}/upgrade-now', {
-    params: { path: { songId } },
-  });
-  if (!data) throw new Error(error?.detail ?? 'Could not split this song.');
-  return data;
-}
-
 /** Synced lyrics for a queued song, or `null` when none are found. */
 export const lyricsQuery = (item: QueueItem) =>
   queryOptions({
@@ -491,7 +461,7 @@ export const lyricsQuery = (item: QueueItem) =>
         : await api.GET('/songs/{id}/lyrics', { params: { path: { id: item.songId ?? '' } } });
       return (data as Lyrics | undefined) ?? null;
     },
-    // A library song's lyrics change when the AI worker word-syncs them.
+    // A library song's lyrics change when the ai-separator CLI word-syncs them.
     staleTime: item.onlineCandidate ? Infinity : 0,
   });
 

@@ -1,17 +1,15 @@
-import { expect, mock, spyOn, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import type { Manifest } from '@encore/protocol';
 import { Button, ToastProvider } from '@encore/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import {
   api,
   type CatalogEntry,
   catalogCandidatesQuery,
-  type Job,
-  jobsQuery,
   type LyricsCandidate,
   lyricsCandidatesQuery,
   type OnlineCandidate,
@@ -93,7 +91,12 @@ async function calling(run: () => Promise<void>, data?: unknown, status = 202) {
 }
 
 const sent = () => (api.POST as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
-const job = { id: 'ai-1', type: 'ai_upgrade', status: 'queued', songId: song.id };
+const job = {
+  id: 'dl-1',
+  type: 'offline_download',
+  status: 'queued',
+  catalogId: 'the-inventions-paper-comet',
+};
 
 const reviewSheet = (
   <ReviewSheet songId={song.id} title={song.title} trigger={<Button aria-label="Review it" />}>
@@ -105,22 +108,23 @@ const openReview = async () => {
   return within(await screen.findByRole('dialog', { name: 'Review Paper Comet' }));
 };
 
-test('the Review sheet shows the reason; Looks good and Re-sync words act on the song', async () => {
+test('the Review sheet shows the reason and how to re-sync; Looks good marks the song', async () => {
   renderWith(reviewSheet);
-  let sheet = await openReview();
+  const sheet = await openReview();
   expect(sheet.getByText('53 of 68 lines word-synced; lyrics moved −1.4 s')).toBeTruthy();
+  // Word sync is the ai-separator CLI's: the sheet only says how to run it.
+  expect(sheet.queryByRole('button', { name: /Re-sync/ })).toBeNull();
+  expect(sheet.getByText('ai-separator --resync')).toBeTruthy();
 
-  const calls = await calling(async () => {
-    fireEvent.click(sheet.getByRole('button', { name: 'Looks good' }));
-    expect(await screen.findByText('Marked as checked')).toBeTruthy();
-    sheet = await openReview();
-    fireEvent.click(sheet.getByRole('button', { name: 'Re-sync words' }));
-    expect(await screen.findByText('Re-syncing the words')).toBeTruthy();
-  }, job);
-  expect(calls).toEqual([
-    ['/songs/{id}/review', { params: { path: { id: 's-1' } } }],
-    ['/songs/{id}/resync', { params: { path: { id: 's-1' } } }],
-  ]);
+  const calls = await calling(
+    async () => {
+      fireEvent.click(sheet.getByRole('button', { name: 'Looks good' }));
+      expect(await screen.findByText('Marked as checked')).toBeTruthy();
+    },
+    undefined,
+    204,
+  );
+  expect(calls).toEqual([['/songs/{id}/review', { params: { path: { id: 's-1' } } }]]);
 });
 
 test('Try other lyrics lists the LRCLIB records; picking one replaces the lyrics', async () => {
@@ -149,11 +153,18 @@ test('Try other lyrics lists the LRCLIB records; picking one replaces the lyrics
   // The record in use can't be picked again.
   expect(list.getByText('3:48 · 34 lines · in use')).toBeTruthy();
   expect(list.getByRole('button', { name: /^Night Kites/ })).toHaveProperty('disabled', true);
-  const calls = await calling(async () => {
-    expect(list.getByText('3:49 · 36 lines · word-timed')).toBeTruthy();
-    fireEvent.click(list.getByRole('button', { name: /^Live at the Pier/ }));
-    expect(await screen.findByText('Syncing the new lyrics')).toBeTruthy();
-  }, job);
+  const calls = await calling(
+    async () => {
+      expect(list.getByText('3:49 · 36 lines · word-timed')).toBeTruthy();
+      fireEvent.click(list.getByRole('button', { name: /^Live at the Pier/ }));
+      expect(await screen.findByText('Saved the new lyrics')).toBeTruthy();
+      expect(
+        screen.getByText('Word-sync them with ai-separator --resync on the song’s folder.'),
+      ).toBeTruthy();
+    },
+    undefined,
+    204,
+  );
   expect(calls).toEqual([
     ['/songs/{id}/lyrics', { params: { path: { id: 's-1' } }, body: { lrclibId: '8' } }],
   ]);
@@ -164,10 +175,14 @@ test('Use my .lrc sends the file; a file the server refuses says why', async () 
   const sheet = await openReview();
   const input = sheet.getByLabelText('Your .lrc file');
   const lrc = '[00:01.00]Glass lanterns hum\n[00:04.50]Over the paper sea\n';
-  const calls = await calling(async () => {
-    fireEvent.change(input, { target: { files: [new File([lrc], 'mine.lrc')] } });
-    expect(await screen.findByText('Syncing the new lyrics')).toBeTruthy();
-  }, job);
+  const calls = await calling(
+    async () => {
+      fireEvent.change(input, { target: { files: [new File([lrc], 'mine.lrc')] } });
+      expect(await screen.findByText('Saved the new lyrics')).toBeTruthy();
+    },
+    undefined,
+    204,
+  );
   expect(calls).toEqual([
     ['/songs/{id}/lyrics', { params: { path: { id: 's-1' } }, body: { lrc } }],
   ]);
@@ -277,15 +292,14 @@ test('an entry without a song offers to pick an upload, not to remove it', async
   expect(menu.queryByRole('button', { name: 'Remove from library' })).toBeNull();
 });
 
-test('a playing song loads its nudge and lyrics again when its AI job ends, or its lyrics change', async () => {
+function Playing({ sha }: { sha: string }) {
+  useSongInStep(song.id, sha);
+  return null;
+}
+
+test('a playing song loads its lyrics again once they change', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(jobsQuery.queryKey, [{ ...job, status: 'running' }] as Job[]);
   const invalidated = spyOn(client, 'invalidateQueries');
-  const ended = mock(() => {});
-  function Playing({ sha }: { sha: string }) {
-    useSongInStep(song.id, sha, ended);
-    return null;
-  }
   const view = render(
     <QueryClientProvider client={client}>
       <Playing sha="a" />
@@ -293,21 +307,11 @@ test('a playing song loads its nudge and lyrics again when its AI job ends, or i
   );
   const keys = () => invalidated.mock.calls.map(([filters]) => filters?.queryKey);
   expect(keys()).toEqual([]);
-  act(() => client.setQueryData(jobsQuery.queryKey, [{ ...job, status: 'done' }] as Job[]));
-  await waitFor(() =>
-    expect(keys()).toEqual([
-      ['songs', song.id],
-      ['lyrics', song.id],
-    ]),
-  );
-  expect(ended).toHaveBeenCalledTimes(1);
-  // Another view loaded the song with new lyrics: they load too.
+  // The song loaded again with new lyrics, e.g. after the ai-separator CLI word-synced them.
   view.rerender(
     <QueryClientProvider client={client}>
       <Playing sha="b" />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(keys()).toHaveLength(3));
-  expect(keys().at(-1)).toEqual(['lyrics', song.id]);
-  expect(ended).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(keys()).toEqual([['lyrics', song.id]]));
 });

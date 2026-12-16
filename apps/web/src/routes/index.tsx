@@ -20,13 +20,11 @@ import { createFileRoute } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
-  aiWorker,
   lyricsQuery,
   type OnlineCandidate,
   type OnlineMode,
   onlineSearchQuery,
   pitchQuery,
-  resyncSong,
   saveLyricOffset,
   saveOffline,
   savedTitle,
@@ -36,7 +34,7 @@ import {
   systemInfoQuery,
   videoUrl,
 } from '../api';
-import { CatalogPanel, SplitSync, withCode, workerProblem } from '../catalog';
+import { CatalogPanel, withCode } from '../catalog';
 import { Cdg, CDG_HEIGHT, CDG_WIDTH } from '../cdg';
 import { Avatar, Countdown, Cover, itemCover, ServerStatus, STAGE_THEMES } from '../components';
 import { ReviewSheet, useSongInStep } from '../fix';
@@ -536,7 +534,6 @@ function SongList({ songs, onAdd }: { songs: Manifest[]; onAdd: (song: Manifest)
             <span className="sr-only">, add to queue</span>
             <PlusIcon className="size-4 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
           </button>
-          <SplitSync song={song} />
         </li>
       ))}
     </ul>
@@ -666,7 +663,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
     enabled: item.songId !== undefined,
   });
   // A library song waits for its manifest, fresh: it says whether the song plays from stems, and
-  // a cached one may predate its split.
+  // a cached one may predate the ai-separator CLI's split.
   const waiting = item.songId !== undefined && !isFetchedAfterMount;
   // The score is set up below, from the player: the song's end reads it through this ref.
   const points = useRef<() => number | undefined>(undefined);
@@ -675,8 +672,6 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   );
   const { data: lyrics } = useQuery(lyricsQuery(item));
   const { data: pitch } = useQuery(pitchQuery(item));
-  const { data: server } = useQuery(systemInfoQuery);
-  const workerHint = server ? workerProblem(aiWorker(server)) : undefined;
   const split = song?.capabilities.hasThreeStems || song?.capabilities.hasTwoStems;
   const [key, setKey] = useState(item.keyShift);
   const [tempo, setTempo] = useState(1);
@@ -694,8 +689,8 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   const videoLyrics =
     video !== undefined &&
     (videoLyricsSet ?? song?.capabilities.videoHasBurnedLyrics ?? karaokeVideo);
-  // A library song's nudge lives in its manifest, so the reset after its AI job shows; an online
-  // track's lasts while it plays.
+  // A library song's nudge lives in its manifest, so the reset after an ai-separator re-sync shows;
+  // an online track's lasts while it plays.
   const [onlineOffset, setOnlineOffset] = useState(0);
   const offset = song?.lyricOffsetMs ?? onlineOffset;
   const [scoring, setScoring] = useScoring();
@@ -704,22 +699,11 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
     points.current = score.points;
   });
   const queryClient = useQueryClient();
-  const resync = useMutation({
-    mutationFn: ({ songId, ms }: { songId: string; ms: number }) => resyncSong(songId, ms),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['catalog'] }),
-        queryClient.invalidateQueries({ queryKey: ['jobs'] }),
-      ]),
-    onError: (error) =>
-      toast.add({ title: 'Couldn’t re-sync this song', description: error.message }),
-  });
-  // Downloaded bundles are the songs the server can split, word-sync and fix.
+  // Downloaded bundles are the songs the app can fix, and the ai-separator CLI split and word-sync.
   const bundle = song?.source?.type === 'external_adapter' ? song : undefined;
-  useSongInStep(item.songId, song?.assets.lyrics?.sha256, resync.reset);
+  useSongInStep(item.songId, song?.assets.lyrics?.sha256);
   const nudge = (ms: number) => {
     const value = Math.min(maxOffsetMs, Math.max(-maxOffsetMs, offset + ms));
-    resync.reset();
     if (!song) {
       setOnlineOffset(value);
       return;
@@ -896,18 +880,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
             Key and tempo need a secure (HTTPS) connection on this device.
           </p>
         )}
-        <LyricTiming
-          offsetMs={offset}
-          onNudge={nudge}
-          resync={
-            bundle && split && offset !== 0
-              ? {
-                  run: () => resync.mutate({ songId: bundle.id, ms: offset }),
-                  state: resync.isSuccess ? 'queued' : resync.isPending ? 'pending' : 'idle',
-                }
-              : undefined
-          }
-        />
+        <LyricTiming offsetMs={offset} onNudge={nudge} />
         <AudioDelay />
         {pitch && (
           <div className="col-span-full grid gap-1">
@@ -939,13 +912,11 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
           </p>
         )}
         {Object.keys(playback.stems).length === 0 && !split && (
-          <div className="col-span-full flex items-center gap-3 text-sm text-fg-muted">
-            <p className="flex-1">
-              Vocal and instrumental levels unlock once this song is split into stems.
-              {workerHint && <> {withCode(workerHint)}</>}
-            </p>
-            {song && <SplitSync song={song} />}
-          </div>
+          <p className="col-span-full text-sm text-fg-muted">
+            {withCode(
+              'Vocal and instrumental levels unlock once `ai-separator` splits this song into stems.',
+            )}
+          </p>
         )}
       </div>
     </section>
@@ -1047,18 +1018,10 @@ const NUDGES = [
 ];
 
 /**
- * Timing nudge for lyrics that run ahead of or behind the singer (plan §3.4). A nudged split song
- * offers `resync`: word sync again with the nudge, so the timing becomes part of the lyrics.
+ * Timing nudge for lyrics that run ahead of or behind the singer (plan §3.4). `ai-separator
+ * --resync` makes a bundle's nudge part of its word-synced lyrics.
  */
-function LyricTiming({
-  offsetMs,
-  onNudge,
-  resync,
-}: {
-  offsetMs: number;
-  onNudge: (ms: number) => void;
-  resync?: { run: () => void; state: 'idle' | 'pending' | 'queued' };
-}) {
+function LyricTiming({ offsetMs, onNudge }: { offsetMs: number; onNudge: (ms: number) => void }) {
   return (
     <fieldset className="col-span-full text-sm">
       {/* A float: a legend cannot be a flex item. */}
@@ -1084,16 +1047,6 @@ function LyricTiming({
             </Tooltip>
           ))}
         </div>
-        {resync && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={resync.state !== 'idle'}
-            onClick={resync.run}
-          >
-            {resync.state === 'queued' ? 'Re-syncing…' : 'Re-sync with this timing'}
-          </Button>
-        )}
       </div>
     </fieldset>
   );

@@ -29,7 +29,6 @@ import {
   queueSummary,
   retryable,
   rowStatus,
-  SplitSync,
 } from './catalog';
 import { library } from './mock';
 
@@ -42,13 +41,11 @@ const serverInfo = (
   serverVersion: '0.1.0',
   capabilities: {
     ytDlpAvailable: true,
-    aiWorkerOnline: true,
     lrclibMirrorReady: false,
     hostPinEnabled: false,
     guestDownloadsAllowed: true,
     ...caps,
   },
-  aiWorker: { state: 'ready', device: 'mps' },
   ytDlpVersion: '2026.11.30',
   musicFolder: true,
   ...more,
@@ -106,7 +103,7 @@ const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
 const job = (id: string, more: Partial<Job> = {}): Job => ({
   id,
-  type: 'ai_upgrade',
+  type: 'offline_download',
   status: 'queued',
   ...more,
 });
@@ -114,7 +111,7 @@ const job = (id: string, more: Partial<Job> = {}): Job => ({
 const done = (id: string, type: Job['type'], ms: number, end = 0): Job =>
   job(id, { type, status: 'done', startedAt: ago(end + ms), finishedAt: ago(end) });
 
-test('a row says whether its job waits, and how far a split has run', () => {
+test('a row says whether its fetch waits or runs', () => {
   const cases: [CatalogEntry, string | undefined][] = [
     [entry('new'), undefined],
     [entry('ready', { songId: 's' }), undefined],
@@ -122,20 +119,10 @@ test('a row says whether its job waits, and how far a split has run', () => {
     // Nothing ahead yet it waits: the error line says why, e.g. the music folder is offline.
     [entry('queued', { job: { status: 'queued', ahead: 0 } }), 'Waiting'],
     [entry('fetching', { job: { status: 'running', ahead: 0 } }), 'Fetching…'],
-    [entry('upgrading', { job: { status: 'queued', ahead: 1 } }), 'Waiting (1 ahead)'],
-    [
-      entry('upgrading', { job: { status: 'running', ahead: 0, startedAt: ago(110_000) } }),
-      'Splitting… 1:50 of ~4 min',
-    ],
     // A server too old to report the job.
     [entry('queued'), 'Queued'],
-    [entry('upgrading'), 'Splitting… ~4 min'],
   ];
-  for (const [e, label] of cases) expect(rowStatus(e, 4 * MIN, NOW)).toBe(label);
-  const syncing = entry('upgrading', {
-    job: { status: 'running', ahead: 0, startedAt: ago(12_000) },
-  });
-  expect(rowStatus(syncing, 40_000, NOW, true)).toBe('Syncing words… 0:12 of ~40 s');
+  for (const [e, label] of cases) expect(rowStatus(e)).toBe(label);
 });
 
 test('lengths read roughly, in seconds, minutes or hours', () => {
@@ -149,83 +136,31 @@ test('lengths read roughly, in seconds, minutes or hours', () => {
   ]);
 });
 
-/** A done re-sync that ran `ms`. */
-const synced = (id: string, ms: number): Job => ({ ...done(id, 'ai_upgrade', ms), resync: true });
-
-test('a job takes the mean of the last 5 done of its kind, else a guess', () => {
-  expect(jobDurations([])).toEqual({
-    ai_upgrade: 4 * MIN,
-    resync: 40_000,
-    offline_download: 20_000,
-  });
+test('a fetch takes the mean of the last 5 done ones, else a guess', () => {
+  expect(jobDurations([])).toEqual({ offline_download: 20_000 });
   const jobs = [
-    synced('r1', 20_000), // re-syncs do not count toward splits, nor splits toward them
-    synced('r2', 30_000),
-    done('a1', 'ai_upgrade', 2 * MIN),
-    job('a2', { status: 'failed', startedAt: ago(MIN), finishedAt: ago(0) }),
-    done('a3', 'ai_upgrade', 3 * MIN),
-    done('a4', 'ai_upgrade', 3 * MIN),
-    done('a5', 'ai_upgrade', 4 * MIN),
-    done('a6', 'ai_upgrade', 8 * MIN),
-    done('a7', 'ai_upgrade', 60 * MIN), // older than the last 5
-    done('d1', 'offline_download', 30_000),
+    done('d1', 'offline_download', 20_000),
+    job('d2', { status: 'failed', startedAt: ago(MIN), finishedAt: ago(0) }),
+    done('d3', 'offline_download', 30_000),
+    done('d4', 'offline_download', 30_000),
+    done('d5', 'offline_download', 40_000),
+    done('d6', 'offline_download', 30_000),
+    done('d7', 'offline_download', 10 * MIN), // older than the last 5
   ];
-  expect(jobDurations(jobs)).toEqual({
-    ai_upgrade: 4 * MIN,
-    resync: 25_000,
-    offline_download: 30_000,
-  });
+  expect(jobDurations(jobs)).toEqual({ offline_download: 30_000 });
 });
 
 /** Names a job's song by its id, in capitals. */
 const title = (j: Job) => (j.songId ?? j.catalogId ?? '').toUpperCase();
 
-test('the strip names what runs, how far it is, and what waits', () => {
-  const split = job('run', { status: 'running', songId: 'sos', startedAt: ago(110_000) });
-  const waiting = Array.from({ length: 12 }, (_, i) => job(`q${i}`, { songId: `s${i}` }));
-  const fetch = job('f', { type: 'offline_download', status: 'running', catalogId: 'waterloo' });
-  const queuedFetch = job('qf', { type: 'offline_download', catalogId: 'fernando' });
-
-  expect(queueSummary([], title, NOW, true)).toBeUndefined();
-  expect(queueSummary([done('d', 'ai_upgrade', MIN)], title, NOW, true)).toBeUndefined();
-  expect(queueSummary([split, ...waiting], title, NOW, true)).toBe(
-    'Splitting SOS · 1:50 of ~4 min · 12 waiting (~48 min)',
-  );
-  expect(queueSummary([fetch], title, NOW, true)).toBe('Getting WATERLOO…');
-  // A queued fetch is followed by its split, unless the server splits nothing.
-  expect(queueSummary([queuedFetch], title, NOW, true)).toBe('1 waiting (~4 min)');
-  expect(queueSummary([queuedFetch], title, NOW, false)).toBe('1 waiting (~20 s)');
-  // Each waiting job counts as long as its kind takes: two re-syncs and a split.
-  const sync = job('sync', {
-    status: 'running',
-    songId: 'sos',
-    resync: true,
-    startedAt: ago(12_000),
-  });
-  const queued = [
-    job('qr1', { songId: 'a', resync: true }),
-    job('qr2', { songId: 'b', resync: true }),
-    job('qs', { songId: 'c' }),
-  ];
-  expect(queueSummary([sync, ...queued], title, NOW, true)).toBe(
-    'Syncing SOS · 0:12 of ~40 s · 3 waiting (~5 min)',
-  );
-});
-
-test('a re-sync reads as syncing, in its row and in the strip', () => {
-  const startedAt = new Date().toISOString();
-  const entries = [
-    entry('upgrading', {
-      id: 'song-split',
-      title: 'Song split',
-      songId: 's-split',
-      job: { status: 'running', ahead: 0, startedAt },
-    }),
-  ];
-  const jobs = [job('ai-r', { status: 'running', songId: 's-split', resync: true, startedAt })];
-  renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), entries, jobs);
-  expect(screen.getByText(/^Syncing words… 0:0\d of ~40 s$/)).toBeTruthy();
-  expect(screen.getByText(/^Syncing Song split · 0:0\d of ~40 s$/)).toBeTruthy();
+test('the strip names what runs and what waits', () => {
+  const fetch = job('f', { status: 'running', catalogId: 'waterloo' });
+  const waiting = Array.from({ length: 12 }, (_, i) => job(`q${i}`, { catalogId: `c${i}` }));
+  expect(queueSummary([], title)).toBeUndefined();
+  expect(queueSummary([done('d', 'offline_download', MIN)], title)).toBeUndefined();
+  expect(queueSummary([fetch], title)).toBe('Getting WATERLOO…');
+  // Each waiting fetch takes the guess, ~20 s, with none done yet.
+  expect(queueSummary([fetch, ...waiting], title)).toBe('Getting WATERLOO… · 12 waiting (~4 min)');
 });
 
 test('Retry failed counts failed jobs a newer one has not replaced', () => {
@@ -268,7 +203,7 @@ test('a song is stale once its entry gets it or changes status, not when first s
   );
   expect(
     changedSongs(seen, [
-      entry('upgrading', { id: 'song-fetching', songId: 's-new' }),
+      entry('in_library', { id: 'song-fetching', songId: 's-new' }),
       entry('ready', { songId: 's-ready' }),
     ]),
   ).toEqual(['s-new']);
@@ -306,52 +241,22 @@ test('the panel lists catalog songs and adds a fetched one to the queue', async 
   expect(screen.getByRole('button', { name: 'Get Song unavailable' })).toBeTruthy();
   expect(screen.getByText('No synced lyrics were found for this song.')).toBeTruthy();
   expect(screen.getByText('Fetching…')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Split & sync Song in_library' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add Song in_library to the queue' }));
   await waitFor(() => expect(onAdd).toHaveBeenCalled());
   expect(onAdd.mock.calls[0]![0]).toEqual(song);
 });
 
-const INSTALL = 'Install the AI worker: bun run worker:install, then restart Encore.';
-
 test('the notice says what the server lacks and how to fix it, else just what it runs', () => {
   const cases: [SystemInfo, string[]][] = [
-    [serverInfo(), ['AI ready (MPS) · yt-dlp 2026.11.30']],
-    [
-      serverInfo({ aiWorker: { state: 'off' } }, { aiWorkerOnline: false }),
-      [`Stems and word sync are off. ${INSTALL}`, 'yt-dlp 2026.11.30'],
-    ],
-    // A server too old to report its worker.
-    [
-      serverInfo({ aiWorker: undefined, ytDlpVersion: undefined }, { aiWorkerOnline: false }),
-      [`Stems and word sync are off. ${INSTALL}`],
-    ],
-    [
-      serverInfo({ aiWorker: { state: 'checking' } }),
-      ['Checking the AI worker…', 'yt-dlp 2026.11.30'],
-    ],
-    [
-      serverInfo({ aiWorker: { state: 'broken', error: 'The worker can’t find ffmpeg.' } }),
-      [`The worker can’t find ffmpeg. ${INSTALL}`, 'yt-dlp 2026.11.30'],
-    ],
-    [
-      serverInfo({ aiWorker: { state: 'ready', device: 'cuda', modelsMissing: true } }),
-      [
-        'The first song downloads the AI models (about 2.8 GB).',
-        'AI ready (CUDA) · yt-dlp 2026.11.30',
-      ],
-    ],
+    [serverInfo(), ['yt-dlp 2026.11.30']],
     [
       serverInfo({ ytDlpVersion: undefined }, { ytDlpAvailable: false }),
-      ['Install yt-dlp to get songs: brew install yt-dlp.', 'AI ready (MPS)'],
+      ['Install yt-dlp to get songs: brew install yt-dlp.'],
     ],
     [
       serverInfo({ musicFolder: false }),
-      [
-        'Choose a music folder: catalog songs are saved into it.',
-        'AI ready (MPS) · yt-dlp 2026.11.30',
-      ],
+      ['Choose a music folder: catalog songs are saved into it.', 'yt-dlp 2026.11.30'],
     ],
   ];
   for (const [server, lines] of cases) {
@@ -361,10 +266,8 @@ test('the notice says what the server lacks and how to fix it, else just what it
     unmount();
   }
 
-  renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo({ aiWorker: { state: 'off' } }));
-  expect(screen.getByRole('status').querySelector('code')?.textContent).toBe(
-    'bun run worker:install',
-  );
+  renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo({}, { ytDlpAvailable: false }));
+  expect(screen.getByRole('status').querySelector('code')?.textContent).toBe('brew install yt-dlp');
 });
 
 test('without a music folder the notice offers to choose one', () => {
@@ -391,62 +294,6 @@ test('without yt-dlp, Get and Get pack are off and say why', () => {
   }
 });
 
-const downloaded: Manifest = {
-  ...library[0]!,
-  id: 'dl-song',
-  title: 'Downloaded',
-  source: { type: 'external_adapter', reference: 'https://example.test/watch?v=1' },
-};
-
-test('a downloaded song not yet split offers Split & sync while the server has a worker', () => {
-  const caps = downloaded.capabilities;
-  const cases: [Manifest, SystemInfo, boolean][] = [
-    [downloaded, serverInfo(), true],
-    // A broken worker takes the job and runs it once it works.
-    [downloaded, serverInfo({ aiWorker: { state: 'broken', error: 'Torch is missing.' } }), true],
-    [downloaded, serverInfo({ aiWorker: { state: 'off' } }, { aiWorkerOnline: false }), false],
-    [{ ...downloaded, source: { type: 'local_folder' } }, serverInfo(), false],
-    [{ ...downloaded, capabilities: { ...caps, hasTwoStems: true } }, serverInfo(), false],
-    [{ ...downloaded, capabilities: { ...caps, hasThreeStems: true } }, serverInfo(), false],
-    [{ ...downloaded, capabilities: { ...caps, hasVideo: true } }, serverInfo(), false],
-  ];
-  for (const [song, server, offered] of cases) {
-    const { unmount } = renderWith(<SplitSync song={song} />, server);
-    expect(screen.queryByRole('button', { name: 'Split & sync Downloaded' }) !== null).toBe(
-      offered,
-    );
-    unmount();
-  }
-});
-
-test('Split & sync queues the song, or shows why the server refused', async () => {
-  const post = spyOn(api, 'POST').mockResolvedValue({
-    data: job('ai-1', { songId: downloaded.id }),
-    response: new Response(),
-  } as never);
-  try {
-    const { unmount } = renderWith(<SplitSync song={downloaded} />, serverInfo());
-    fireEvent.click(screen.getByRole('button', { name: 'Split & sync Downloaded' }));
-    expect(await screen.findByText('Queued')).toBeTruthy();
-    expect(post).toHaveBeenCalledWith('/jobs/ai/{songId}/upgrade-now', {
-      params: { path: { songId: downloaded.id } },
-    });
-    unmount();
-
-    const detail = 'This song is already split.';
-    post.mockResolvedValue({
-      error: { title: 'Conflict', status: 409, detail },
-      response: new Response(null, { status: 409 }),
-    } as never);
-    renderWith(<SplitSync song={downloaded} />, serverInfo());
-    fireEvent.click(screen.getByRole('button', { name: 'Split & sync Downloaded' }));
-    expect(await screen.findByText(detail)).toBeTruthy();
-    expect(screen.queryByText('Queued')).toBeNull();
-  } finally {
-    post.mockRestore();
-  }
-});
-
 const has = (name: string | RegExp) => screen.queryByRole('button', { name }) !== null;
 
 /** Answers every `api.POST` with `data` while `run` goes, and returns the calls. */
@@ -463,87 +310,43 @@ async function posting(data: unknown, run: () => Promise<void>) {
   }
 }
 
-test('rows that wait or run offer Cancel; waiting splits offer Do next; fetched songs offer Add', async () => {
+test('rows that wait or run offer Cancel; fetched songs offer Add', async () => {
   const entries = [
     entry('queued', { job: { status: 'queued', ahead: 2 } }),
     entry('fetching', { job: { status: 'running', ahead: 0 } }),
-    entry('upgrading', { songId: 's-wait', job: { status: 'queued', ahead: 1 } }),
-    entry('upgrading', {
-      id: 'song-split',
-      title: 'Song split',
-      songId: 's-split',
-      job: { status: 'running', ahead: 0, startedAt: new Date().toISOString() },
-    }),
-    entry('upgrading', {
-      id: 'song-resync',
-      title: 'Song resync',
-      songId: 's-resync',
-      job: { status: 'queued', ahead: 3 },
-    }),
     entry('in_library', { songId: 's-lib' }),
   ];
   const jobs = [
-    job('dl-q', { type: 'offline_download', catalogId: 'song-queued' }),
-    job('dl-r', { type: 'offline_download', status: 'running', catalogId: 'song-fetching' }),
-    job('ai-old', { status: 'cancelled', songId: 's-wait' }),
-    job('ai-q', { songId: 's-wait' }),
-    job('ai-r', { status: 'running', songId: 's-split' }),
-    job('ai-rs', { songId: 's-resync', resync: true }),
+    job('dl-old', { status: 'cancelled', catalogId: 'song-queued' }),
+    job('dl-q', { catalogId: 'song-queued' }),
+    job('dl-r', { status: 'running', catalogId: 'song-fetching' }),
   ];
   renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), entries, jobs);
 
   expect(screen.getByText('Waiting (2 ahead)')).toBeTruthy();
-  expect(screen.getByText('Waiting (1 ahead)')).toBeTruthy();
-  expect(screen.getByText(/^Splitting… 0:0\d of ~4 min$/)).toBeTruthy();
   expect([has('Cancel Song queued'), has('Add Song queued to the queue')]).toEqual([true, false]);
   expect(has('Cancel Song fetching')).toBe(true);
-  expect(
-    [
-      'Add Song upgrading to the queue',
-      'Do next: split Song upgrading',
-      'Cancel Song upgrading',
-    ].map(has),
-  ).toEqual([true, true, true]);
-  expect(
-    ['Add Song split to the queue', 'Do next: split Song split', 'Cancel Song split'].map(has),
-  ).toEqual([true, false, true]);
-  // A re-sync waiting behind a split only syncs the words when it runs.
-  expect(['Do next: sync Song resync', 'Do next: split Song resync'].map(has)).toEqual([
+  expect([has('Add Song in_library to the queue'), has('Cancel Song in_library')]).toEqual([
     true,
     false,
   ]);
-  expect(['Cancel Song in_library', 'Do next: split Song in_library'].map(has)).toEqual([
-    false,
-    false,
-  ]);
 
-  const calls = await posting(job('ai-q', { status: 'cancelled' }), async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Song upgrading' }));
+  const calls = await posting(job('dl-q', { status: 'cancelled' }), async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Song queued' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Do next: split Song upgrading' }));
-    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
   });
-  expect(calls).toEqual([
-    ['/jobs/{id}/cancel', { params: { path: { id: 'ai-q' } } }],
-    ['/jobs/{id}/cancel', { params: { path: { id: 'dl-q' } } }],
-    ['/jobs/ai/{songId}/upgrade-now', { params: { path: { songId: 's-wait' } } }],
-  ] as never);
+  expect(calls).toEqual([['/jobs/{id}/cancel', { params: { path: { id: 'dl-q' } } }]] as never);
 });
 
 test('the strip shows the queue and offers Stop all and Retry failed', async () => {
   const entries = [entry('fetching', { id: 'waterloo', title: 'Waterloo' })];
   const jobs = [
-    job('dl', { type: 'offline_download', status: 'running', catalogId: 'waterloo' }),
-    job('ai-r', { status: 'running', songId: 's-split', startedAt: new Date().toISOString() }),
-    job('ai-q', { songId: 's-2' }),
-    job('ai-f', { status: 'failed', songId: 's-3' }),
+    job('dl', { status: 'running', catalogId: 'waterloo' }),
+    job('dl-q', { catalogId: 'fernando' }),
+    job('dl-f', { status: 'failed', catalogId: 'sos' }),
   ];
   renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), entries, jobs);
-  expect(
-    screen.getByText(
-      /^Getting Waterloo… · Splitting Song split · 0:0\d of ~4 min · 1 waiting \(~4 min\)$/,
-    ),
-  ).toBeTruthy();
+  expect(screen.getByText('Getting Waterloo… · 1 waiting (~20 s)')).toBeTruthy();
 
   const calls = await posting({ jobs: [] }, async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop all' }));
@@ -554,7 +357,12 @@ test('the strip shows the queue and offers Stop all and Retry failed', async () 
 });
 
 test('the strip hides while no job waits, runs or can be retried', () => {
-  renderWith(<CatalogPanel onAdd={() => {}} />, serverInfo(), [], [done('d', 'ai_upgrade', MIN)]);
+  renderWith(
+    <CatalogPanel onAdd={() => {}} />,
+    serverInfo(),
+    [],
+    [done('d', 'offline_download', MIN)],
+  );
   expect(screen.queryByRole('button', { name: 'Stop all' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Retry failed/ })).toBeNull();
 });
@@ -566,8 +374,8 @@ test('Get pack asks first, with the songs it gets and how long they take', async
 
   fireEvent.click(screen.getByRole('button', { name: 'Get pack' }));
   const dialog = await screen.findByRole('dialog', { name: 'Get Karaoke Classics?' });
-  // Two songs, each fetched (~20 s) and split (~4 min).
-  expect(dialog.textContent).toContain('2 songs, ~9 min to get.');
+  // Two songs, each fetched in ~20 s.
+  expect(dialog.textContent).toContain('2 songs, ~40 s to get.');
   const calls = await posting({ jobs: [] }, async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.POST).not.toHaveBeenCalled();

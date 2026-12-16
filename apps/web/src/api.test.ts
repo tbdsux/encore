@@ -7,7 +7,6 @@ import createClient from 'openapi-fetch';
 
 import {
   addCatalogEntry,
-  aiWorker,
   api,
   cancelJob,
   cancelJobs,
@@ -22,7 +21,6 @@ import {
   type OnlineCandidate,
   removeSong,
   replaceLyrics,
-  resyncSong,
   retryFailed,
   reviewSong,
   savedTitle,
@@ -42,12 +40,10 @@ const info: SystemInfo = {
   serverVersion: '0.1.0',
   capabilities: {
     ytDlpAvailable: false,
-    aiWorkerOnline: false,
     lrclibMirrorReady: true,
     hostPinEnabled: false,
     guestDownloadsAllowed: true,
   },
-  aiWorker: { state: 'broken', error: 'The AI worker can’t find ffmpeg.' },
   musicFolder: false,
 };
 
@@ -99,11 +95,11 @@ const entry = (status: CatalogEntry['status']): CatalogEntry => ({
 
 type Interval = (query: { state: { data?: CatalogEntry[] } }) => number;
 
-test('the catalog polls fast while the server is fetching or upgrading a song, else slowly', () => {
+test('the catalog polls fast while the server is fetching a song, else slowly', () => {
   const interval = catalogQuery().refetchInterval as Interval;
   expect(interval({ state: {} })).toBe(30_000);
   expect(interval({ state: { data: [entry('new'), entry('ready')] } })).toBe(30_000);
-  for (const busy of ['queued', 'fetching', 'upgrading'] as const) {
+  for (const busy of ['queued', 'fetching'] as const) {
     expect(interval({ state: { data: [entry('ready'), entry(busy)] } })).toBe(3000);
   }
 });
@@ -113,34 +109,12 @@ test('a status filter keeps the catalog polling: it hides the songs still in the
   expect(interval({ state: { data: [entry('ready')] } })).toBe(3000);
 });
 
-test('a server too old to report its AI worker has one when it says the worker is online', () => {
-  const old = (aiWorkerOnline: boolean): SystemInfo => ({
-    ...info,
-    aiWorker: undefined,
-    capabilities: { ...info.capabilities, aiWorkerOnline },
-  });
-  expect(aiWorker(old(true))).toEqual({ state: 'ready' });
-  expect(aiWorker(old(false))).toEqual({ state: 'off' });
-  expect(aiWorker(info)).toBe(info.aiWorker!);
-});
-
-const withWorker = (state: NonNullable<SystemInfo['aiWorker']>['state']) => ({
-  state: { data: { ...info, aiWorker: { state } } },
-});
-
-test('server info polls fast while the AI worker is being checked, then slowly', () => {
-  const interval = systemInfoQuery.refetchInterval as (query: {
-    state: { data?: SystemInfo | null };
-  }) => number | false;
-  expect(interval(withWorker('checking'))).toBe(5000);
-  // Slowly, so a yt-dlp installed while the app is open turns Get on without a restart.
-  for (const state of ['off', 'ready', 'broken'] as const)
-    expect(interval(withWorker(state))).toBe(30_000);
-  expect(interval({ state: { data: null } })).toBe(30_000);
+test('server info polls slowly, so a yt-dlp installed while the app is open turns Get on', () => {
+  expect(systemInfoQuery.refetchInterval).toBe(30_000);
 });
 
 test('cancelling resolves with the jobs cancelled, or throws the server’s problem detail', async () => {
-  const job: Job = { id: 'ai-1', type: 'ai_upgrade', status: 'cancelled', songId: 's' };
+  const job: Job = { id: 'dl-1', type: 'offline_download', status: 'cancelled', catalogId: 'c' };
   const requests: string[] = [];
   const answering = (body: unknown, status = 200) =>
     createClient<paths>({
@@ -150,21 +124,21 @@ test('cancelling resolves with the jobs cancelled, or throws the server’s prob
         return Response.json(body, { status });
       },
     });
-  expect(await cancelJob('ai-1', answering(job))).toEqual(job);
+  expect(await cancelJob('dl-1', answering(job))).toEqual(job);
   expect(await cancelJobs(answering({ jobs: [job] }))).toEqual([job]);
   expect(await retryFailed(answering({ jobs: [] }))).toEqual([]);
   expect(requests).toEqual([
-    'POST /api/v1/jobs/ai-1/cancel ',
+    'POST /api/v1/jobs/dl-1/cancel ',
     'POST /api/v1/jobs/cancel {}',
     'POST /api/v1/jobs/retry-failed ',
   ]);
 
   const detail = 'This job already finished.';
   const finished = answering({ title: 'Conflict', status: 409, detail }, 409);
-  await expect(cancelJob('ai-1', finished)).rejects.toThrow(detail);
+  await expect(cancelJob('dl-1', finished)).rejects.toThrow(detail);
 });
 
-const job = (status: Job['status']): Job => ({ id: status, type: 'ai_upgrade', status });
+const job = (status: Job['status']): Job => ({ id: status, type: 'offline_download', status });
 
 test('jobs poll fast while one waits or runs, else slowly', () => {
   const interval = jobsQuery.refetchInterval as (query: { state: { data?: Job[] } }) => number;
@@ -187,17 +161,13 @@ const recording = (requests: string[], body: unknown, status = 200) =>
   });
 
 test('the fixes send what the server takes; a 204 resolves, a problem throws its detail', async () => {
-  const queued: Job = { id: 'ai-1', type: 'ai_upgrade', status: 'queued', songId: 's-1' };
+  const queued: Job = { id: 'dl-1', type: 'offline_download', status: 'queued', catalogId: 'c' };
   const requests: string[] = [];
-  expect(await resyncSong('s-1', undefined, recording(requests, queued, 202))).toEqual(queued);
-  await resyncSong('s-1', -1500, recording(requests, queued, 202));
-  await replaceLyrics('s-1', { lrclibId: '8' }, recording(requests, queued, 202));
+  await replaceLyrics('s-1', { lrclibId: '8' }, recording(requests, null, 204));
   await fetchCatalogEntry('glass-lantern', 'AbCdEfGhIjK', recording(requests, queued, 202));
   await reviewSong('s-1', recording(requests, null, 204));
   await removeSong('s-1', recording(requests, null, 204));
   expect(requests).toEqual([
-    'POST /api/v1/songs/s-1/resync ',
-    'POST /api/v1/songs/s-1/resync {"lyricOffsetMs":-1500}',
     'PUT /api/v1/songs/s-1/lyrics {"lrclibId":"8"}',
     'POST /api/v1/catalog/glass-lantern/fetch {"videoId":"AbCdEfGhIjK"}',
     'POST /api/v1/songs/s-1/review ',
@@ -208,6 +178,7 @@ test('the fixes send what the server takes; a 204 resolves, a problem throws its
   const loose = recording([], { title: 'Conflict', status: 409, detail }, 409);
   await expect(removeSong('s-1', loose)).rejects.toThrow(detail);
   await expect(reviewSong('s-1', loose)).rejects.toThrow(detail);
+  await expect(replaceLyrics('s-1', { lrc: '[00:01.00]x' }, loose)).rejects.toThrow(detail);
 });
 
 test('a pasted link gives its video id by the server’s rule, else nothing', () => {

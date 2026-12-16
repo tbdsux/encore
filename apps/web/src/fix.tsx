@@ -18,12 +18,10 @@ import {
   type CatalogEntry,
   catalogCandidatesQuery,
   fetchCatalogEntry,
-  isActive,
   jobsQuery,
   lyricsCandidatesQuery,
   removeSong,
   replaceLyrics,
-  resyncSong,
   reviewSong,
   songQuery,
   videoIdFromUrl,
@@ -35,7 +33,7 @@ import { formatTime } from './playback';
 const seconds = (ms: number) => `${ms < 0 ? '−' : '+'}${(Math.abs(ms) / 1000).toFixed(1)} s`;
 
 /**
- * Why a song may need a look, a line each: what its last AI upgrade could not do, then how many
+ * Why a song may need a look, a line each: what its last ai-separator run could not do, then how many
  * lines word sync kept, e.g. "53 of 68 lines word-synced; lyrics moved −1.4 s".
  */
 export function reviewReason(song: Manifest): string[] {
@@ -59,32 +57,16 @@ const refresh = (client: QueryClient, songId: string | undefined) =>
   ]);
 
 /**
- * Keeps a playing library song's nudge and lyrics in step: when its AI job ends (the jobs list
- * polls while one runs) both load again, as the job rewrote the lyrics and cleared the nudge, and
- * `onJobEnd` runs; new lyrics (a new `lyricsSha`, whoever loaded the song) load with it. A cleared
- * nudge read with the lyrics it was cleared for would count twice, or not at all.
+ * Keeps a playing library song's nudge and lyrics in step: new lyrics (a new `lyricsSha`, whoever
+ * loaded the song, e.g. after the ai-separator CLI word-synced them and cleared the nudge) load
+ * with it. A cleared nudge read with the lyrics it was cleared for would count twice, or not at
+ * all.
  */
-export function useSongInStep(
-  songId: string | undefined,
-  lyricsSha: string | undefined,
-  onJobEnd: () => void,
-) {
+export function useSongInStep(songId: string | undefined, lyricsSha: string | undefined) {
   const queryClient = useQueryClient();
-  const { data: jobs = [] } = useQuery({ ...jobsQuery, enabled: songId !== undefined });
-  const syncing = jobs.some((j) => isActive(j) && j.type === 'ai_upgrade' && j.songId === songId);
-  const wasSyncing = useRef(syncing);
-  useEffect(() => {
-    if (wasSyncing.current && !syncing && songId) {
-      void queryClient.invalidateQueries({ queryKey: ['songs', songId] });
-      void queryClient.invalidateQueries({ queryKey: ['lyrics', songId] });
-      onJobEnd();
-    }
-    wasSyncing.current = syncing;
-  }, [syncing, songId, queryClient, onJobEnd]);
   const sha = useRef(lyricsSha);
   useEffect(() => {
     if (songId && sha.current !== undefined && lyricsSha !== sha.current) {
-      // Not again while the job's end already loads them.
       void queryClient.invalidateQueries(
         { queryKey: ['lyrics', songId] },
         { cancelRefetch: false },
@@ -94,6 +76,9 @@ export function useSongInStep(
   }, [lyricsSha, songId, queryClient]);
 }
 
+/** How to word-sync a song's lyrics: the app plays what the ai-separator CLI wrote. */
+const SYNC_HINT = 'Word-sync them with ai-separator --resync on the song’s folder.';
+
 const choice = cn(
   'flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors duration-(--encore-duration-fast) hover:bg-surface-raised disabled:opacity-50',
   focusRing,
@@ -101,8 +86,8 @@ const choice = cn(
 
 /**
  * The Review sheet of a song (`trigger`, labelled by `children`, opens it): why it may need a
- * look, and the fixes. Looks good marks it checked; Re-sync words aligns its lyrics again; Try
- * other lyrics and Use my .lrc replace them, and word-sync the new ones.
+ * look, and the fixes. Looks good marks it checked; Try other lyrics and Use my .lrc replace them,
+ * line-timed until the ai-separator CLI word-syncs them.
  */
 export function ReviewSheet({
   songId,
@@ -122,9 +107,9 @@ export function ReviewSheet({
   const file = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const toast = useToast();
-  const outcome = (done: string, failed: string) => ({
+  const outcome = (done: string, failed: string, description = title) => ({
     onSuccess: () => {
-      toast.add({ title: done, description: title });
+      toast.add({ title: done, description });
       setOpen(false);
     },
     onError: (error: Error) => toast.add({ title: failed, description: error.message }),
@@ -134,15 +119,11 @@ export function ReviewSheet({
     mutationFn: () => reviewSong(songId),
     ...outcome('Marked as checked', 'Couldn’t mark this song as checked'),
   });
-  const resync = useMutation({
-    mutationFn: () => resyncSong(songId),
-    ...outcome('Re-syncing the words', 'Couldn’t re-sync this song'),
-  });
   const replace = useMutation({
     mutationFn: (body: components['schemas']['LyricsReplace']) => replaceLyrics(songId, body),
-    ...outcome('Syncing the new lyrics', 'Couldn’t use these lyrics'),
+    ...outcome('Saved the new lyrics', 'Couldn’t use these lyrics', SYNC_HINT),
   });
-  const busy = review.isPending || resync.isPending || replace.isPending;
+  const busy = review.isPending || replace.isPending;
   const reason = song.data ? reviewReason(song.data) : [];
 
   return (
@@ -168,11 +149,8 @@ export function ReviewSheet({
         }
       >
         <div className="grid grid-cols-2 gap-2">
-          <Button disabled={busy} onClick={() => review.mutate()}>
+          <Button className="col-span-2" disabled={busy} onClick={() => review.mutate()}>
             Looks good
-          </Button>
-          <Button variant="secondary" disabled={busy} onClick={() => resync.mutate()}>
-            Re-sync words
           </Button>
           <Button
             variant="secondary"
@@ -186,6 +164,11 @@ export function ReviewSheet({
             Use my .lrc
           </Button>
         </div>
+        <p className="text-sm text-fg-secondary">
+          To word-sync the lyrics again, run{' '}
+          <code className="rounded-xs bg-surface-sunken px-1 font-mono">ai-separator --resync</code>{' '}
+          on the song’s folder.
+        </p>
         <input
           ref={file}
           type="file"

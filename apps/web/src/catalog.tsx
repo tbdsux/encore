@@ -5,8 +5,6 @@ import { type Ref, useEffect, useRef, useState } from 'react';
 
 import {
   addCatalogEntry,
-  aiWorker,
-  type AIWorker,
   cancelJob,
   cancelJobs,
   type CatalogEntry,
@@ -30,7 +28,6 @@ import {
   songQuery,
   type SystemInfo,
   systemInfoQuery,
-  upgradeNow,
 } from './api';
 import { ReviewSheet, SongOptions } from './fix';
 import { DownloadIcon, FolderIcon, PlusIcon, SearchIcon } from './icons';
@@ -40,25 +37,21 @@ import { formatTime } from './playback';
 const gettable = (status: CatalogStatus) =>
   status === 'new' || status === 'unavailable' || status === 'failed';
 
-/** What a job does, for how long it takes: a re-sync is an `ai_upgrade` that reuses the song's stems. */
-type Kind = Job['type'] | 'resync';
-const kind = (job: Job): Kind => (job.resync ? 'resync' : job.type);
+type Durations = Record<Job['type'], number>;
 
-type Durations = Record<Kind, number>;
-
-/** How long a split, a re-sync and a fetch take before any has finished. */
-const GUESS: Durations = { ai_upgrade: 4 * 60_000, resync: 40_000, offline_download: 20_000 };
+/** How long a fetch takes before any has finished. */
+const GUESS: Durations = { offline_download: 20_000 };
 
 /**
- * How long a job of each kind takes: the mean run time of the last 5 done ones in `jobs` (newest
+ * How long a job of each type takes: the mean run time of the last 5 done ones in `jobs` (newest
  * first), else a guess.
  */
 export function jobDurations(jobs: Job[]): Durations {
   const took = { ...GUESS };
-  for (const k of Object.keys(took) as Kind[]) {
+  for (const k of Object.keys(took) as Job['type'][]) {
     const runs = jobs
       .flatMap((j) =>
-        kind(j) === k && j.status === 'done' && j.startedAt && j.finishedAt
+        j.type === k && j.status === 'done' && j.startedAt && j.finishedAt
           ? [Date.parse(j.finishedAt) - Date.parse(j.startedAt)]
           : [],
       )
@@ -68,10 +61,6 @@ export function jobDurations(jobs: Job[]): Durations {
   return took;
 }
 
-/** How long a queued job takes: a fetch is followed by its song's split when the server splits songs. */
-const jobTime = (k: Kind, took: Durations, splits: boolean) =>
-  took[k] + (k === 'offline_download' && splits ? took.ai_upgrade : 0);
-
 /** A rough length: `~20 s`, `~4 min`, `~2 h 45 min`. */
 export function about(ms: number): string {
   const s = Math.round(ms / 1000);
@@ -79,25 +68,6 @@ export function about(ms: number): string {
   const min = Math.round(ms / 60_000);
   if (min < 60) return `~${min} min`;
   return `~${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
-}
-
-/** How long a job started at `startedAt` has run of the `took` it takes: `1:50 of ~4 min`. */
-export function progress(startedAt: string | undefined, took: number, now: number): string {
-  if (!startedAt) return about(took);
-  // Clamped: the server's clock may run ahead of this device's.
-  const s = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} of ${about(took)}`;
-}
-
-/** The current time, every second while `tick`. */
-function useNow(tick: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!tick) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [tick]);
-  return now;
 }
 
 /** `value`, once it has stayed the same for `ms`. */
@@ -111,27 +81,15 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /**
- * What the job queue is doing, e.g. "Splitting SOS · 1:50 of ~4 min · 12 waiting (~55 min)" or
- * "Syncing SOS · 0:12 of ~40 s"; `undefined` when it is idle. `title` names a job's song; `splits`
- * says fetched songs get split.
+ * What the job queue is doing, e.g. "Getting SOS… · 12 waiting (~4 min)"; `undefined` when it is
+ * idle. `title` names a job's song.
  */
-export function queueSummary(
-  jobs: Job[],
-  title: (job: Job) => string,
-  now: number,
-  splits: boolean,
-): string | undefined {
+export function queueSummary(jobs: Job[], title: (job: Job) => string): string | undefined {
   const took = jobDurations(jobs);
-  const parts = jobs
-    .filter((j) => j.status === 'running')
-    .map((j) =>
-      j.type === 'ai_upgrade'
-        ? `${j.resync ? 'Syncing' : 'Splitting'} ${title(j)} · ${progress(j.startedAt, took[kind(j)], now)}`
-        : `Getting ${title(j)}…`,
-    );
+  const parts = jobs.filter((j) => j.status === 'running').map((j) => `Getting ${title(j)}…`);
   const waiting = jobs.filter((j) => j.status === 'queued');
   if (waiting.length > 0) {
-    const ms = waiting.reduce((sum, j) => sum + jobTime(kind(j), took, splits), 0);
+    const ms = waiting.reduce((sum, j) => sum + took[j.type], 0);
     parts.push(`${waiting.length} waiting (${about(ms)})`);
   }
   return parts.length > 0 ? parts.join(' · ') : undefined;
@@ -151,28 +109,15 @@ export function retryable(jobs: Job[]): number {
   }).length;
 }
 
-/** A catalog entry's queued or running job in `jobs`: its fetch, else its song's split. */
+/** A catalog entry's queued or running fetch in `jobs`. */
 export const entryJob = (entry: CatalogEntry, jobs: Job[]) =>
-  jobs.find((j) => isActive(j) && j.type === 'offline_download' && j.catalogId === entry.id) ??
-  jobs.find(
-    (j) =>
-      isActive(j) &&
-      j.type === 'ai_upgrade' &&
-      entry.songId !== undefined &&
-      j.songId === entry.songId,
-  );
+  jobs.find((j) => isActive(j) && j.type === 'offline_download' && j.catalogId === entry.id);
 
 /**
- * What the server is doing with a catalog row's song: "Waiting (3 ahead)", "Fetching…",
- * "Splitting… 1:50 of ~4 min" or, for a `resync`, "Syncing words… 0:12 of ~40 s"; `undefined` when
- * nothing. `took` is how long that split or re-sync takes.
+ * What the server is doing with a catalog row's song: "Waiting (3 ahead)" or "Fetching…";
+ * `undefined` when nothing.
  */
-export function rowStatus(
-  entry: CatalogEntry,
-  took: number,
-  now: number,
-  resync = false,
-): string | undefined {
+export function rowStatus(entry: CatalogEntry): string | undefined {
   const job = entry.job;
   if (job?.status === 'queued') return job.ahead > 0 ? `Waiting (${job.ahead} ahead)` : 'Waiting';
   switch (entry.status) {
@@ -180,29 +125,9 @@ export function rowStatus(
       return 'Queued'; // a server too old to report the job
     case 'fetching':
       return 'Fetching…';
-    case 'upgrading':
-      return `${resync ? 'Syncing words…' : 'Splitting…'} ${progress(job?.startedAt, took, now)}`;
     default:
       return undefined;
   }
-}
-
-/** A row's {@link rowStatus}, its time ticking while the job runs. `job` is its job in the queue. */
-function RowStatus({ entry, job, took }: { entry: CatalogEntry; job?: Job; took: Durations }) {
-  const now = useNow(entry.job?.status === 'running');
-  const resync = job?.resync === true;
-  const label = rowStatus(entry, took[resync ? 'resync' : 'ai_upgrade'], now, resync);
-  return label ? <span className="text-xs text-fg-muted">{label}</span> : null;
-}
-
-/** The {@link queueSummary}, its time ticking while a job runs. */
-function QueueSummary(props: { jobs: Job[]; title: (job: Job) => string; splits: boolean }) {
-  const now = useNow(props.jobs.some((j) => j.status === 'running'));
-  return (
-    <span className="min-w-0 flex-1 text-fg-secondary">
-      {queueSummary(props.jobs, props.title, now, props.splits)}
-    </span>
-  );
 }
 
 /** Asks before getting a pack: how many of its songs it gets, and about how long that takes. */
@@ -378,7 +303,8 @@ export function entryBadges(entry: CatalogEntry): string[] {
 
 /**
  * Notes each entry's song and status in `seen` and returns the songs of entries whose status
- * changed since: fetched, split or word-synced, so what the library holds of them is stale.
+ * changed since: fetched, or split or word-synced by the ai-separator CLI, so what the library
+ * holds of them is stale.
  */
 export function changedSongs(seen: Map<string, string>, entries: CatalogEntry[]): string[] {
   const changed: string[] = [];
@@ -390,22 +316,7 @@ export function changedSongs(seen: Map<string, string>, entries: CatalogEntry[])
   return changed;
 }
 
-const INSTALL_WORKER = 'Install the AI worker: `bun run worker:install`, then restart Encore.';
 const NO_YT_DLP = 'Install yt-dlp to get songs: `brew install yt-dlp`.';
-
-/** What keeps the AI worker from splitting songs, with the fix; `undefined` when it is ready. */
-export function workerProblem(ai: AIWorker): string | undefined {
-  switch (ai.state) {
-    case 'off':
-      return `Stems and word sync are off. ${INSTALL_WORKER}`;
-    case 'checking':
-      return 'Checking the AI worker…';
-    case 'broken':
-      return `${ai.error ?? 'The AI worker failed its check.'} ${INSTALL_WORKER}`;
-    case 'ready':
-      return undefined;
-  }
-}
 
 /** Shows the `backticked` commands of a notice as code. */
 export const withCode = (text: string) =>
@@ -420,26 +331,14 @@ export const withCode = (text: string) =>
   );
 
 /**
- * What the server lacks to get, split and save songs, each with its fix. When all is well, only a
- * small line: the AI worker's device and the yt-dlp version.
+ * What the server lacks to get and save songs, each with its fix. When all is well, only a small
+ * line: the yt-dlp version.
  */
 function ServerNotice({ info, onChooseFolder }: { info: SystemInfo; onChooseFolder?: () => void }) {
-  const ai = aiWorker(info);
-  const problem = workerProblem(ai);
-  const quiet = [
-    ai.state === 'ready' && `AI ready${ai.device ? ` (${ai.device.toUpperCase()})` : ''}`,
-    info.ytDlpVersion && `yt-dlp ${info.ytDlpVersion}`,
-  ].filter(Boolean);
-  const lines = [
-    problem ?? (ai.modelsMissing && 'The first song downloads the AI models (about 2.8 GB).'),
-    !info.capabilities.ytDlpAvailable && NO_YT_DLP,
-  ].filter((line): line is string => Boolean(line));
   const noFolder = info.musicFolder === false;
   return (
     <output className="grid gap-1 px-4 pb-2 text-sm text-fg-secondary">
-      {lines.map((line) => (
-        <span key={line}>{withCode(line)}</span>
-      ))}
+      {!info.capabilities.ytDlpAvailable && <span>{withCode(NO_YT_DLP)}</span>}
       {noFolder && (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           Choose a music folder: catalog songs are saved into it.
@@ -451,45 +350,10 @@ function ServerNotice({ info, onChooseFolder }: { info: SystemInfo; onChooseFold
           )}
         </span>
       )}
-      {quiet.length > 0 && <span className="text-xs text-fg-muted">{quiet.join(' · ')}</span>}
+      {info.ytDlpVersion && (
+        <span className="text-xs text-fg-muted">yt-dlp {info.ytDlpVersion}</span>
+      )}
     </output>
-  );
-}
-
-/**
- * 'Split & sync' for a downloaded library song the AI worker has not split, while the server has
- * a worker; reads "Queued" once the server takes it.
- */
-export function SplitSync({ song }: { song: Manifest }) {
-  const { data: server } = useQuery(systemInfoQuery);
-  const toast = useToast();
-  const upgrade = useMutation({
-    mutationFn: () => upgradeNow(song.id),
-    onError: (error) =>
-      toast.add({ title: 'Couldn’t split this song', description: error.message }),
-  });
-  const caps = song.capabilities;
-  if (
-    !server ||
-    aiWorker(server).state === 'off' ||
-    song.source?.type !== 'external_adapter' ||
-    caps.hasThreeStems ||
-    caps.hasTwoStems ||
-    caps.hasVideo
-  ) {
-    return null;
-  }
-  if (upgrade.isSuccess) return <span className="shrink-0 text-xs text-fg-muted">Queued</span>;
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      aria-label={`Split & sync ${song.title}`}
-      disabled={upgrade.isPending}
-      onClick={() => upgrade.mutate()}
-    >
-      Split & sync
-    </Button>
   );
 }
 
@@ -643,8 +507,6 @@ export function CatalogPanel({
     placeholderData: keepPreviousData,
   });
   const { data: server } = useQuery(systemInfoQuery);
-  // A broken worker still takes upgrades: they wait for it.
-  const canUpgrade = server ? aiWorker(server).state !== 'off' : false;
   // Without yt-dlp nothing can be fetched: Get and Get pack say why in their title.
   const noGet =
     server?.capabilities.ytDlpAvailable === false ? NO_YT_DLP.replaceAll('`', '') : undefined;
@@ -662,13 +524,8 @@ export function CatalogPanel({
   const jobs = useQuery(jobsQuery).data ?? [];
   const took = jobDurations(jobs);
   const retryN = retryable(jobs);
-  // The strip names a split by its song, a fetch by its catalog entry in any list loaded.
-  const splitting = jobs.find((j) => j.status === 'running' && j.type === 'ai_upgrade')?.songId;
-  const splitSong = useQuery({ ...songQuery(splitting ?? ''), enabled: splitting !== undefined });
+  // The strip names a fetch by its catalog entry in any list loaded.
   const jobTitle = (job: Job) => {
-    if (job.type === 'ai_upgrade') {
-      return splitSong.data && splitSong.data.id === job.songId ? splitSong.data.title : 'a song';
-    }
     const loaded = queryClient.getQueriesData<CatalogEntry[]>({ queryKey: ['catalog', 'entries'] });
     const entry = loaded.flatMap(([, data]) => data ?? []).find((e) => e.id === job.catalogId);
     return entry?.title ?? 'a song';
@@ -679,7 +536,8 @@ export function CatalogPanel({
   const importFile = useRef<HTMLInputElement>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [packsFor, setPacksFor] = useState<CatalogEntry>();
-  // Songs the catalog fetches and upgrades change the library: refresh what the app holds of them.
+  // Songs the catalog fetches, and the ai-separator CLI splits, change the library: refresh what
+  // the app holds of them.
   const seen = useRef(new Map<string, string>());
   useEffect(() => {
     const changed = changedSongs(seen.current, entries.data ?? []);
@@ -707,11 +565,6 @@ export function CatalogPanel({
           : 'Every song in it is already in your library or queued.',
       }),
     onError: failed('Couldn’t get this pack'),
-  });
-  const upgrade = useMutation({
-    mutationFn: (songId: string) => upgradeNow(songId),
-    onSettled: refresh,
-    onError: failed('Couldn’t split this song'),
   });
   const cancel = useMutation({
     mutationFn: (id: string) => cancelJob(id),
@@ -779,7 +632,7 @@ export function CatalogPanel({
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {(jobs.some(isActive) || retryN > 0) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 text-sm">
-          <QueueSummary jobs={jobs} title={jobTitle} splits={canUpgrade} />
+          <span className="min-w-0 flex-1 text-fg-secondary">{queueSummary(jobs, jobTitle)}</span>
           {jobs.some(isActive) && (
             <Button
               size="sm"
@@ -951,7 +804,7 @@ export function CatalogPanel({
               <GetPackDialog
                 pack={packInfo}
                 open={confirmPack}
-                time={jobTime('offline_download', took, canUpgrade)}
+                time={took.offline_download}
                 onGet={() => getPack.mutate(packInfo.id)}
               />
             )}
@@ -1021,7 +874,9 @@ export function CatalogPanel({
                     </span>
                   )}
                   <span className="ml-auto grid justify-items-end gap-1">
-                    <RowStatus entry={entry} job={job} took={took} />
+                    {rowStatus(entry) && (
+                      <span className="text-xs text-fg-muted">{rowStatus(entry)}</span>
+                    )}
                     <span className="flex flex-wrap justify-end gap-1">
                       {gettable(entry.status) && (
                         <Button
@@ -1039,7 +894,6 @@ export function CatalogPanel({
                           Get
                         </Button>
                       )}
-                      {/* A song still being split can be sung already, with its original audio. */}
                       {songId && (
                         <Button
                           size="sm"
@@ -1050,28 +904,6 @@ export function CatalogPanel({
                         >
                           <PlusIcon className="size-4" />
                           Add
-                        </Button>
-                      )}
-                      {entry.status === 'in_library' && songId && canUpgrade && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Split & sync ${entry.title}`}
-                          disabled={upgrade.isPending && upgrade.variables === songId}
-                          onClick={() => upgrade.mutate(songId)}
-                        >
-                          Split & sync
-                        </Button>
-                      )}
-                      {entry.status === 'upgrading' && entry.job?.status === 'queued' && songId && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Do next: ${job?.resync ? 'sync' : 'split'} ${entry.title}`}
-                          disabled={upgrade.isPending && upgrade.variables === songId}
-                          onClick={() => upgrade.mutate(songId)}
-                        >
-                          Do next
                         </Button>
                       )}
                       {job && (
