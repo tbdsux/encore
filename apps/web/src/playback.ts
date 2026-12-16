@@ -3,7 +3,7 @@ import type { Line, Lyrics, Manifest } from '@encore/protocol';
 import { useEffect, useRef, useState } from 'react';
 
 import { audioUrl } from './api';
-import type { QueueItem } from './mock';
+import type { QueueItem } from './room';
 
 /** Tempo range of the protocol's `Tempo` schema (asyncapi.yaml); the hub rejects values outside it. */
 export const tempoRange = { min: 0.75, max: 1.25 };
@@ -157,10 +157,12 @@ export function usePlayback(source: AudioSource | undefined, onEnded: () => void
           setPlaying(false);
           ended.current();
         };
-        p.play();
+        // A song this page didn't start (the room's, after a reload) waits for a click: browsers
+        // play no sound before one.
+        if (context?.state !== 'suspended') p.play();
         setLoaded(p);
         setStems(p.stems);
-        setPlaying(true);
+        setPlaying(p.playing);
       } catch (cause) {
         if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
       }
@@ -201,29 +203,6 @@ export function usePosition(player: Player | undefined): number {
     });
     return () => cancelAnimationFrame(frame);
   }, [player]);
-  return ms;
-}
-
-/**
- * Song position in ms, looping over `durationMs` while `playing`.
- * shortcut: a simulated clock for the Stage until it follows the room's playback over the WebSocket.
- */
-export function useSimulatedClock(durationMs: number, playing = true): number {
-  const position = useRef(0);
-  const [ms, setMs] = useState(0);
-
-  useEffect(() => {
-    if (!playing) return;
-    let last = performance.now();
-    let frame = requestAnimationFrame(function tick(now) {
-      position.current = (position.current + now - last) % durationMs;
-      last = now;
-      setMs(position.current);
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [durationMs, playing]);
-
   return ms;
 }
 

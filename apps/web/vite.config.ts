@@ -40,7 +40,8 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     proxy: {
-      '/api': GO_SERVER,
+      // The page's host passes through, so the party room's join URL names this server.
+      '/api': { target: GO_SERVER },
       '/ws': { target: GO_SERVER, ws: true },
     },
   },

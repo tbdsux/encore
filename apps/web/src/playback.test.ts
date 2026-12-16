@@ -1,9 +1,10 @@
 import { describe, expect, mock, spyOn, test } from 'bun:test';
 
-import type { Lyrics } from '@encore/protocol';
+import type { Lyrics, Manifest } from '@encore/protocol';
+import lyricsFixture from '@encore/protocol/fixtures/lyrics.json';
 import { renderHook } from '@testing-library/react';
 
-import { host, lyrics, nowPlaying, toOnlineQueueItem, toQueueItem } from './mock';
+import { library } from './mock';
 import {
   audioSource,
   countdownDots,
@@ -18,6 +19,22 @@ import {
   usePlayback,
   visibleLines,
 } from './playback';
+import type { QueueItem } from './room';
+
+const lyrics = lyricsFixture as Lyrics;
+const nowPlaying = library[0]!;
+
+/** A request for a library song. */
+const queued = (song: Manifest): QueueItem => ({
+  id: 'q1',
+  guestId: 'g1',
+  singerName: 'Host',
+  sourceType: 'local',
+  songId: song.id,
+  title: song.title,
+  keyShift: 0,
+  vocalPreset: 'full_backing',
+});
 
 const [first] = lyrics.lines;
 
@@ -172,7 +189,7 @@ const stream = (role: string) =>
 describe('audioSource', () => {
   test('plays a library song split into three stems from them', () => {
     const song = split(true, false);
-    expect(audioSource(toQueueItem(song, host), song)).toEqual({
+    expect(audioSource(queued(song), song)).toEqual({
       instrumental: stream('instrumental'),
       backing: stream('backing'),
       lead: stream('lead'),
@@ -182,7 +199,7 @@ describe('audioSource', () => {
 
   test('leaves the backing vocals out of a two-stem song', () => {
     const song = split(false, true);
-    expect(audioSource(toQueueItem(song, host), song)).toEqual({
+    expect(audioSource(queued(song), song)).toEqual({
       instrumental: stream('instrumental'),
       lead: stream('lead'),
       base: stream('base'),
@@ -191,9 +208,14 @@ describe('audioSource', () => {
 
   test('plays one track for unsplit, unloaded and online songs', () => {
     const song = split(false, false);
-    expect(audioSource(toQueueItem(song, host), song)).toBe(stream('base'));
-    expect(audioSource(toQueueItem(song, host), undefined)).toBe(stream('base'));
-    const online = toOnlineQueueItem({ id: 'abc', url: 'https://example.com', title: 'T' }, host);
+    expect(audioSource(queued(song), song)).toBe(stream('base'));
+    expect(audioSource(queued(song), undefined)).toBe(stream('base'));
+    const online: QueueItem = {
+      ...queued(song),
+      sourceType: 'online_live',
+      songId: undefined,
+      onlineCandidate: { id: 'abc', url: 'https://example.com', title: 'T' },
+    };
     expect(audioSource(online, split(true, false))).toBe('/api/v1/live/proxy/abc');
   });
 });

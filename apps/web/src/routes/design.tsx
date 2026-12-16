@@ -23,8 +23,9 @@ import {
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 
+import { coverUrl } from '../components';
 import { NextIcon } from '../icons';
-import { coverUrl, library } from '../mock';
+import { library } from '../mock';
 import { tempoRange } from '../playback';
 
 export const Route = createFileRoute('/design')({ component: DesignKit });

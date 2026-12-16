@@ -38,13 +38,14 @@ import {
 } from '../api';
 import { CatalogPanel, SplitSync, withCode, workerProblem } from '../catalog';
 import { Cdg, CDG_HEIGHT, CDG_WIDTH } from '../cdg';
-import { Avatar, Countdown, Cover, ServerStatus, STAGE_THEMES, useStageTheme } from '../components';
+import { Avatar, Countdown, Cover, itemCover, ServerStatus, STAGE_THEMES } from '../components';
 import { ReviewSheet, useSongInStep } from '../fix';
 import {
   DownloadIcon,
   FolderIcon,
   NextIcon,
   PauseIcon,
+  PhoneIcon,
   PlayIcon,
   PlusIcon,
   RemoveIcon,
@@ -52,15 +53,7 @@ import {
   ScreenIcon,
   SearchIcon,
 } from '../icons';
-import {
-  guestById,
-  host,
-  itemCover,
-  type QueueItem,
-  searchLibrary,
-  toOnlineQueueItem,
-  toQueueItem,
-} from '../mock';
+import { searchLibrary } from '../mock';
 import { usePlatform } from '../platform';
 import {
   audioDelayRange,
@@ -81,67 +74,112 @@ import {
   usePosition,
   visibleLines,
 } from '../playback';
+import {
+  guestById,
+  type QueueAdd,
+  type QueueItem,
+  type RoomHandle,
+  updateRoomSettings,
+  usePublishPlayback,
+  useRoom,
+} from '../room';
 import { MAX_SCORE, useScore, useScoring } from '../score';
 
 export const Route = createFileRoute('/')({ component: Controller });
-
-// shortcut: the Stage and the guest Remote still show demo data, so their entry points stay
-// hidden (the routes still work); M5 makes them real.
-const SHOW_STAGE = false;
 
 /** Controller Console: the host's working tool (DESIGN.md, "The three surfaces"). */
 function Controller() {
   const platform = usePlatform();
   const toast = useToast();
-  const [{ current, queue }, setState] = useState<{ current?: QueueItem; queue: QueueItem[] }>({
-    queue: [],
-  });
+  const { data: server } = useQuery(systemInfoQuery);
+  // The queue lives in the party room, so it outlives a reload and shows guests' requests.
+  const room = useRoom('host');
+  const { state, session, send } = room;
+  const current = state?.current ?? undefined;
+  const queue = state?.queue ?? [];
+  const sent = (type: string, payload: unknown) => {
+    if (send(type, payload)) return true;
+    toast.add(
+      server
+        ? { title: 'Reconnecting to the party…', description: 'Try again in a moment.' }
+        : { title: 'No Encore server', description: 'The demo library has no audio.' },
+    );
+    return false;
+  };
 
   // Adding with nothing playing starts the song; the click also unlocks audio.
-  const add = (item: QueueItem) => {
+  const add = (request: QueueAdd, title: string, artist?: string) => {
     unlockAudio();
-    setState((s) => (s.current ? { ...s, queue: [...s.queue, item] } : { ...s, current: item }));
+    if (!sent('queue.add', request)) return;
     toast.add({
       title: current ? 'Added to queue' : 'Playing now',
-      description: item.artist ? `${item.title} by ${item.artist}` : item.title,
+      description: artist ? `${title} by ${artist}` : title,
     });
   };
-  const [stageTheme, setStageTheme] = useStageTheme();
-  const remove = (item: QueueItem) =>
-    setState((s) => ({ ...s, queue: s.queue.filter((i) => i !== item) }));
+  const settings = useMutation({
+    mutationFn: (body: Parameters<typeof updateRoomSettings>[1]) =>
+      session
+        ? updateRoomSettings(session, body)
+        : Promise.reject(new Error('Not in the party yet.')),
+    onError: (error) =>
+      toast.add({ title: 'Couldn’t change the party’s settings', description: error.message }),
+  });
+  const remove = (item: QueueItem) => sent('queue.remove', { queueItemId: item.id });
   // A scored song stays on its score until the host moves on.
   const [score, setScore] = useState<number>();
   const next = () => {
     setScore(undefined);
-    setState((s) => ({ current: s.queue[0], queue: s.queue.slice(1) }));
+    sent('playback.command', { action: 'next' });
   };
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh">
-      <header className="flex items-center gap-6 px-6 py-3">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
         <span className="font-display text-2xl font-heavy tracking-tight">Encore</span>
         <ServerStatus />
-        {SHOW_STAGE && (
-          <>
-            <fieldset className="ml-auto flex gap-1 rounded-full border border-line-subtle p-0.5">
+        {state && room.room && (
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <fieldset className="flex gap-1 rounded-full border border-line-subtle p-0.5">
               <legend className="sr-only">Stage theme</legend>
-              {STAGE_THEMES.map(({ value, label }) => (
-                <Button
-                  key={value}
-                  size="sm"
-                  variant={stageTheme === value ? 'secondary' : 'ghost'}
-                  aria-pressed={stageTheme === value}
-                  onClick={() => setStageTheme(value)}
-                >
-                  {label}
-                </Button>
-              ))}
+              {STAGE_THEMES.map(({ value, label }) => {
+                const on = (settings.variables?.stageTheme ?? state.settings.stageTheme) === value;
+                return (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={on ? 'secondary' : 'ghost'}
+                    aria-pressed={on}
+                    onClick={() => settings.mutate({ stageTheme: value })}
+                  >
+                    {label}
+                  </Button>
+                );
+              })}
             </fieldset>
+            <Tooltip content={`Guests open ${room.room.joinUrl}, or scan the code on the Stage`}>
+              <Button
+                variant="ghost"
+                size="sm"
+                nativeButton={false}
+                render={
+                  <a
+                    href={room.room.joinUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Guest remote, room ${room.room.code}`}
+                  />
+                }
+              >
+                <PhoneIcon className="size-4" />
+                Guest remote
+                <span className="font-semibold tracking-wide">{room.room.code}</span>
+              </Button>
+            </Tooltip>
             <Button variant="secondary" size="sm" onClick={platform.openStage}>
               <ScreenIcon className="size-4" />
               Open Stage
             </Button>
-          </>
+          </div>
         )}
       </header>
       {/* Tablet landscape: library over queue beside the player; wide screens: three columns. */}
@@ -149,6 +187,7 @@ function Controller() {
         <Library onAdd={add} />
         <NowPlaying
           item={current}
+          room={room}
           score={score}
           hasNext={queue.length > 0}
           onNext={() => {
@@ -157,7 +196,12 @@ function Controller() {
           }}
           onEnded={(points) => (points === undefined ? next() : setScore(points))}
         />
-        <Queue items={queue} onRemove={remove} />
+        <Queue
+          room={room}
+          onRemove={remove}
+          fairRotation={settings.variables?.fairRotation ?? state?.settings.fairRotation}
+          onFairRotation={(fairRotation) => settings.mutate({ fairRotation })}
+        />
       </main>
     </div>
   );
@@ -167,7 +211,11 @@ const panel = 'flex min-h-0 flex-col rounded-lg border border-line-subtle bg-sur
 
 type Scope = 'local' | 'online' | 'catalog';
 
-function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
+function Library({
+  onAdd,
+}: {
+  onAdd: (request: QueueAdd, title: string, artist?: string) => void;
+}) {
   const { data: server } = useQuery(systemInfoQuery);
   const canSearchOnline = server?.capabilities.ytDlpAvailable ?? false;
   const [scope, setScope] = useState<Scope>('local');
@@ -205,6 +253,8 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
   const search = useRef<HTMLInputElement>(null);
   const catalogSearch = useRef<HTMLInputElement>(null);
   const shortcut = navigator.userAgent.includes('Mac') ? '⌘K' : 'Ctrl K';
+  const addSong = (song: Manifest) =>
+    onAdd({ sourceType: 'local', songId: song.id }, song.title, song.artist);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -307,7 +357,7 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
         </div>
         <TabsPanel value="local" className="flex min-h-0 flex-1 flex-col pt-0">
           {songs.length > 0 ? (
-            <SongList songs={songs} onAdd={(song) => onAdd(toQueueItem(song, host))} />
+            <SongList songs={songs} onAdd={addSong} />
           ) : (
             <div className="grid justify-items-start gap-3 px-4 py-6 text-sm text-fg-secondary">
               <p>
@@ -335,7 +385,13 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
             {online.data?.length ? (
               <OnlineList
                 tracks={online.data}
-                onAdd={(track) => onAdd(toOnlineQueueItem(track, host))}
+                onAdd={(track) =>
+                  onAdd(
+                    { sourceType: 'online_live', onlineCandidate: track },
+                    track.title,
+                    track.channel,
+                  )
+                }
               />
             ) : (
               <p className="px-4 py-6 text-sm text-fg-secondary">
@@ -357,7 +413,7 @@ function Library({ onAdd }: { onAdd: (item: QueueItem) => void }) {
           <TabsPanel keepMounted value="catalog" className="flex min-h-0 flex-1 flex-col pt-0">
             <CatalogPanel
               searchRef={catalogSearch}
-              onAdd={(song) => onAdd(toQueueItem(song, host))}
+              onAdd={addSong}
               onChooseFolder={
                 platform.chooseMusicFolder && !chooseFolder.isPending
                   ? () => chooseFolder.mutate()
@@ -521,6 +577,7 @@ const nowPanel =
 
 type NowPlayingProps = {
   item: QueueItem | undefined;
+  room: RoomHandle;
   /** The song's score, once it ended scored. */
   score?: number;
   hasNext: boolean;
@@ -530,6 +587,7 @@ type NowPlayingProps = {
 };
 
 function NowPlaying({ item, score, ...props }: NowPlayingProps) {
+  const singer = item && guestById(props.room.state, item.guestId);
   if (!item) {
     return (
       <section
@@ -563,7 +621,7 @@ function NowPlaying({ item, score, ...props }: NowPlayingProps) {
         )}
       >
         <p className="flex items-center gap-2 text-fg-secondary">
-          <Avatar guest={guestById(item.guestId) ?? host} className="size-6 text-sm" />
+          {singer && <Avatar guest={singer} className="size-6 text-sm" />}
           {item.singerName} sang {item.title}
         </p>
         <output aria-live="polite" className="grid">
@@ -589,7 +647,7 @@ function NowPlaying({ item, score, ...props }: NowPlayingProps) {
   return <Playing key={item.id} item={item} {...props} />;
 }
 
-function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: QueueItem }) {
+function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { item: QueueItem }) {
   const { data: song, isFetchedAfterMount } = useQuery({
     ...songQuery(item.songId ?? ''),
     enabled: item.songId !== undefined,
@@ -661,8 +719,22 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
       }),
     );
   };
+  // The room's clock: the Stage and the phones follow this player.
+  usePublishPlayback(room.send, () => ({
+    status: !player ? 'loading' : player.playing && player.moving ? 'playing' : 'paused',
+    songId: item.songId ?? null,
+    mediaPosMs: player?.positionMs ?? 0,
+    tempo: playback.canShift ? tempo : 1,
+    keyShift: playback.canShift ? key : 0,
+    stemGains: {
+      instrumental: playback.stems.instrumental ?? 1,
+      backing: playback.stems.backing ?? 1,
+      lead: playback.stems.lead ?? 1,
+    },
+    lyricOffsetMs: offset,
+  }));
   const cover = itemCover(item);
-  const singer = guestById(item.guestId) ?? host;
+  const singer = guestById(room.state, item.guestId);
   const save = useMutation({
     mutationFn: (track: OnlineCandidate) => saveOffline(track),
     onSuccess: (job) => {
@@ -717,7 +789,7 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
             </h1>
             {item.artist && <p className="text-lg text-fg-secondary">{item.artist}</p>}
             <p className="flex items-center gap-2 text-sm text-fg-secondary">
-              <Avatar guest={singer} className="size-6 text-sm" />
+              {singer && <Avatar guest={singer} className="size-6 text-sm" />}
               {item.singerName} singing
             </p>
           </div>
@@ -1147,7 +1219,18 @@ function SongProgress({
   );
 }
 
-function Queue({ items, onRemove }: { items: QueueItem[]; onRemove: (item: QueueItem) => void }) {
+function Queue({
+  room,
+  onRemove,
+  fairRotation,
+  onFairRotation,
+}: {
+  room: RoomHandle;
+  onRemove: (item: QueueItem) => void;
+  fairRotation: boolean | undefined;
+  onFairRotation: (on: boolean) => void;
+}) {
+  const items = room.state?.queue ?? [];
   return (
     <section
       aria-labelledby="queue-heading"
@@ -1161,15 +1244,26 @@ function Queue({ items, onRemove }: { items: QueueItem[]; onRemove: (item: Queue
           {items.length} {items.length === 1 ? 'song' : 'songs'}
         </span>
       </div>
+      {fairRotation !== undefined && (
+        <Switch
+          label="Singers take turns"
+          className="px-4 pb-2 text-sm"
+          checked={fairRotation}
+          onCheckedChange={onFairRotation}
+        />
+      )}
       {items.length === 0 ? (
         <p className="px-4 py-6 text-sm text-fg-secondary">
-          The queue is empty. Add a song from the library
-          {SHOW_STAGE && ', or let guests scan the code on the Stage'}.
+          {room.status === 'live'
+            ? 'The queue is empty. Add a song from the library, or let guests scan the code on the Stage.'
+            : room.status === 'connecting'
+              ? 'Joining the party…'
+              : 'The queue is empty. Add a song from the library.'}
         </p>
       ) : (
         <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {items.map((item, index) => {
-            const guest = guestById(item.guestId) ?? host;
+            const guest = guestById(room.state, item.guestId);
             return (
               <li key={item.id} className="flex items-center gap-3 rounded-md p-2">
                 <span className="w-4 text-center text-sm text-fg-muted tabular-nums">
@@ -1178,7 +1272,7 @@ function Queue({ items, onRemove }: { items: QueueItem[]; onRemove: (item: Queue
                 <div className="grid min-w-0 flex-1">
                   <span className="truncate font-semibold">{item.title}</span>
                   <span className="flex items-center gap-1.5 truncate text-sm text-fg-secondary">
-                    <Avatar guest={guest} className="size-5 text-xs" />
+                    {guest && <Avatar guest={guest} className="size-5 text-xs" />}
                     <span className="truncate">
                       {item.singerName}
                       {item.keyShift !== 0 && (

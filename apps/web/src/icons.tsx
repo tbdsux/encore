@@ -64,6 +64,12 @@ export const ScreenIcon = (p: IconProps) => (
     <path d="M8.5 20h7" />
   </Glyph>
 );
+export const PhoneIcon = (p: IconProps) => (
+  <Glyph {...p}>
+    <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+    <path d="M10.5 18.5h3" />
+  </Glyph>
+);
 export const QueueIcon = (p: IconProps) => (
   <Glyph {...p}>
     <path d="M4 6h16M4 12h10M4 18h7M17 15v6l4-3z" />

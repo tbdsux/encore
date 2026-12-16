@@ -1,10 +1,24 @@
 import type { components, Manifest } from '@encore/protocol';
 import { cn } from '@encore/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 
 import { systemInfoQuery } from './api';
-import { coverUrl, type Guest } from './mock';
+import type { Guest, QueueItem } from './room';
+
+const HUES = [32, 215, 330, 150, 85, 265, 10, 190];
+
+/** Cover art URL. shortcut: generated gradients; real covers stream from `/songs/{id}/stream/cover`. */
+export function coverUrl(song: Pick<Manifest, 'id'>): string {
+  let hash = 0;
+  for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const hue = HUES[hash % HUES.length] ?? 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="oklch(0.74 0.16 ${hue})"/><stop offset="1" stop-color="oklch(0.34 0.13 ${hue + 40})"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="70" cy="32" r="20" fill="oklch(0.96 0.06 ${hue + 20} / 0.5)"/><path d="M0 78 Q30 62 55 76 T100 70 V100 H0Z" fill="oklch(0.2 0.05 ${hue} / 0.45)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** A queued song's cover: the online thumbnail, or the generated one. */
+export const itemCover = (item: QueueItem): string =>
+  item.onlineCandidate?.thumbnailUrl ?? coverUrl({ id: item.songId ?? item.id });
 
 /** Square cover thumbnail; decorative, the row beside it names the song. */
 export function Cover({ song, className }: { song: Manifest; className?: string }) {
@@ -77,39 +91,3 @@ export const STAGE_THEMES: { value: StageTheme; label: string }[] = [
   { value: 'classic', label: 'Classic' },
   { value: 'lyrics_first', label: 'Modern' },
 ];
-
-const THEME_KEY = 'encore:stage-theme';
-
-function storedTheme(): StageTheme {
-  try {
-    return localStorage.getItem(THEME_KEY) === 'classic' ? 'classic' : 'lyrics_first';
-  } catch {
-    return 'lyrics_first'; // storage blocked: the default theme
-  }
-}
-
-/**
- * The Stage theme, switchable live: a change in one window (the Controller) shows at once in the
- * others (the Stage).
- * shortcut: shared through localStorage, so only between windows of one browser or the desktop
- * app; the room's `stageTheme` setting carries it to every screen with party rooms (Phase 2).
- */
-export function useStageTheme(): [StageTheme, (theme: StageTheme) => void] {
-  const [theme, setTheme] = useState(storedTheme);
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === THEME_KEY) setTheme(storedTheme());
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-  const choose = (next: StageTheme) => {
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // storage blocked: the theme still changes in this window
-    }
-    setTheme(next);
-  };
-  return [theme, choose];
-}

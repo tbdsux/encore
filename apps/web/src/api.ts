@@ -2,7 +2,7 @@ import type { components, Lyrics, Manifest, paths, Pitch } from '@encore/protoco
 import { queryOptions } from '@tanstack/react-query';
 import createClient from 'openapi-fetch';
 
-import type { QueueItem } from './mock';
+import type { QueueItem } from './room';
 
 export type SystemInfo = components['schemas']['SystemInfo'];
 export type OnlineCandidate = components['schemas']['OnlineCandidate'];

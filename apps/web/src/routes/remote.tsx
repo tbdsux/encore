@@ -9,26 +9,16 @@ import {
   SheetTrigger,
   useToast,
 } from '@encore/ui';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { Avatar } from '../components';
+import { songSearchQuery } from '../api';
+import { Avatar, coverUrl, itemCover } from '../components';
 import { PlusIcon, QueueIcon, RemoveIcon, SearchIcon } from '../icons';
-import {
-  coverUrl,
-  type Guest,
-  guestById,
-  nowPlaying,
-  nowSinging,
-  queue as initialQueue,
-  type QueueItem,
-  searchLibrary,
-  toQueueItem,
-} from '../mock';
+import { guestById, type Profile, type QueueItem, type RoomHandle, useRoom } from '../room';
 
 export const Route = createFileRoute('/remote')({ component: Remote });
-
-type Profile = Pick<Guest, 'nickname' | 'avatar'>;
 
 /** The profile is kept for the night in this browser (plan §7.1); no account. */
 const PROFILE_KEY = 'encore.guest';
@@ -59,12 +49,15 @@ function loadProfile(): Profile | null {
 /** Guest QR Remote: one thumb, a dim room, no login (DESIGN.md, "The three surfaces"). */
 function Remote() {
   const [profile, setProfile] = useState(loadProfile);
+  // Joins once there is a profile, with the token kept from earlier tonight if the room still
+  // knows it, and reconnects when the phone wakes (plan §13.3). A server runs one room, so the
+  // QR's `?room=` code needs no lookup.
+  const room = useRoom('guest', profile);
 
   if (!profile) {
     return (
       <Join
         onJoin={(joined) => {
-          // shortcut: kept locally; `POST /rooms/{roomId}/join` returns the guest token in Phase 2.
           try {
             localStorage.setItem(PROFILE_KEY, JSON.stringify(joined));
           } catch {
@@ -75,7 +68,7 @@ function Remote() {
       />
     );
   }
-  return <Party me={{ id: 'me', ...profile }} />;
+  return <Party room={room} profile={profile} />;
 }
 
 function Join({ onJoin }: { onJoin: (profile: Profile) => void }) {
@@ -144,17 +137,24 @@ function Join({ onJoin }: { onJoin: (profile: Profile) => void }) {
   );
 }
 
-function Party({ me }: { me: Guest }) {
+function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   const toast = useToast();
   const [query, setQuery] = useState('');
-  const [queue, setQueue] = useState(initialQueue);
-  const results = searchLibrary(query);
+  const search = useQuery({ ...songSearchQuery(query), placeholderData: keepPreviousData });
+  const results = search.data ?? [];
+  const { state } = room;
+  const me = room.session?.guestId;
+  const queue = state?.queue ?? [];
+  const current = state?.current;
 
   const add = (song: Manifest) => {
-    setQueue((items) => [...items, toQueueItem(song, me)]);
+    if (!room.send('queue.add', { sourceType: 'local', songId: song.id })) {
+      toast.add({ title: 'Reconnecting to the party…', description: 'Try again in a moment.' });
+      return;
+    }
     toast.add({
-      title: 'Added to queue',
-      description: `${song.title} is number ${queue.length + 1}.`,
+      title: current ? 'Added to the queue' : 'Starting your song',
+      description: song.title,
     });
   };
 
@@ -162,12 +162,19 @@ function Party({ me }: { me: Guest }) {
     <>
       <main className="mx-auto max-w-md px-4 pt-5 pb-32">
         <header className="flex items-center gap-3">
-          <Avatar guest={me} className="size-touch text-2xl" />
+          <Avatar guest={profile} className="size-touch text-2xl" />
           <p className="grid">
             <span className="text-sm text-fg-secondary">Singing as</span>
-            <span className="font-display text-xl leading-tight font-bold">{me.nickname}</span>
+            <span className="font-display text-xl leading-tight font-bold">{profile.nickname}</span>
           </p>
         </header>
+        {room.status !== 'live' && (
+          <output className="mt-4 block rounded-md bg-surface-raised px-4 py-3 text-fg-secondary">
+            {room.status === 'waiting'
+              ? 'Waiting for the host to start the party. This page joins by itself.'
+              : 'Joining the party…'}
+          </output>
+        )}
 
         <div className="sticky top-0 z-10 -mx-4 bg-surface-base/90 px-4 py-4 backdrop-blur-md">
           <div className="relative">
@@ -190,7 +197,13 @@ function Party({ me }: { me: Guest }) {
         <h2 className="sr-only">Songs</h2>
         {results.length === 0 ? (
           <p className="py-8 text-center text-fg-secondary">
-            Nothing matches “{query}”. Try part of a title or an artist’s name.
+            {search.isPending
+              ? 'Loading the songs…'
+              : search.error
+                ? 'Couldn’t reach the song library. Check you’re on the party’s Wi-Fi.'
+                : query
+                  ? `Nothing matches “${query}”. Try part of a title or an artist’s name.`
+                  : 'The library is empty.'}
           </p>
         ) : (
           <ul className="grid grid-cols-2 gap-3">
@@ -209,18 +222,24 @@ function Party({ me }: { me: Guest }) {
         className="fixed inset-x-0 bottom-0 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]"
       >
         <div className="mx-auto flex max-w-md items-center gap-3 rounded-full border border-line-subtle bg-surface-overlay/85 p-1.5 shadow-[0_-1rem_2rem_var(--encore-color-surface-base)] backdrop-blur-xl">
-          <DiscArt
-            label={`${nowPlaying.title} by ${nowPlaying.artist}`}
-            src={coverUrl(nowPlaying)}
-            playing
-            className="w-12 shrink-0"
-          />
-          <p className="grid min-w-0 flex-1">
-            <span className="truncate font-semibold">{nowPlaying.title}</span>
-            <span className="truncate text-sm text-fg-secondary">
-              {nowSinging.map((guest) => guest.nickname).join(' and ')} singing
-            </span>
-          </p>
+          {current ? (
+            <>
+              <DiscArt
+                label={current.artist ? `${current.title} by ${current.artist}` : current.title}
+                src={itemCover(current)}
+                playing={state?.playback.status === 'playing'}
+                className="w-12 shrink-0"
+              />
+              <p className="grid min-w-0 flex-1">
+                <span className="truncate font-semibold">{current.title}</span>
+                <span className="truncate text-sm text-fg-secondary">
+                  {current.guestId === me ? 'You’re' : `${current.singerName}`} singing
+                </span>
+              </p>
+            </>
+          ) : (
+            <p className="min-w-0 flex-1 truncate pl-4 text-fg-secondary">Nothing playing yet</p>
+          )}
           <Sheet>
             <SheetTrigger render={<Button size="lg" variant="secondary" className="px-4" />}>
               <QueueIcon />
@@ -230,8 +249,8 @@ function Party({ me }: { me: Guest }) {
             <SheetContent title="Up next" description="Songs play in turn, one singer at a time.">
               <QueueList
                 items={queue}
-                me={me}
-                onRemove={(item) => setQueue((items) => items.filter((i) => i !== item))}
+                room={room}
+                onRemove={(item) => room.send('queue.remove', { queueItemId: item.id })}
               />
             </SheetContent>
           </Sheet>
@@ -277,11 +296,11 @@ function SongTile({ song, onAdd }: { song: Manifest; onAdd: (song: Manifest) => 
 
 function QueueList({
   items,
-  me,
+  room,
   onRemove,
 }: {
   items: QueueItem[];
-  me: Guest;
+  room: RoomHandle;
   onRemove: (item: QueueItem) => void;
 }) {
   if (items.length === 0) {
@@ -290,8 +309,8 @@ function QueueList({
   return (
     <ol className="grid gap-1">
       {items.map((item, index) => {
-        const mine = item.guestId === me.id;
-        const guest = mine ? me : guestById(item.guestId);
+        const mine = item.guestId === room.session?.guestId;
+        const guest = guestById(room.state, item.guestId);
         return (
           <li key={item.id} className="flex min-h-touch items-center gap-3">
             <span className="w-5 text-center text-fg-muted tabular-nums">{index + 1}</span>
