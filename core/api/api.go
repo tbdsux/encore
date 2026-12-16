@@ -71,6 +71,7 @@ func New(opts Options) http.Handler {
 	jobRoutes(mux, opts)
 	catalogRoutes(mux, opts)
 	fixRoutes(mux, opts)
+	roomRoutes(mux, opts)
 	if opts.Web != nil {
 		mux.Handle("/", SPA(opts.Web))
 	} else {
