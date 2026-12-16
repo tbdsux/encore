@@ -20,10 +20,14 @@ import (
 	"github.com/encore-karaoke/encore/core/sources"
 )
 
-// send serves one request with a body ("" for none).
-func send(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
+// send serves one request with a body ("" for none) and headers ("Name: value").
+func send(t *testing.T, h http.Handler, method, path, body string, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+	for _, hd := range headers {
+		name, value, _ := strings.Cut(hd, ": ")
+		req.Header.Set(name, value)
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec

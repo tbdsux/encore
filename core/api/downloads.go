@@ -39,9 +39,9 @@ type Job struct {
 // downloadRoutes serves Save Offline: an online track saved into the music folder as a .ksong
 // bundle, with its LRCLIB lyrics (plan §3.1, mode 3), then queued for the AI worker unless it has a
 // video. A track already in the library answers with its song.
+// With the host PIN on, only the host may save, unless the room allows guest downloads (guard).
 // shortcut: the request answers once the song is saved, a few seconds, so it skips the job queue
-// (GET /jobs); and anyone on the LAN may save until party rooms bring the host's
-// Allow Guest Downloads toggle (Phase 2).
+// (GET /jobs).
 func downloadRoutes(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("POST /api/v1/downloads", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

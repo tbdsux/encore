@@ -39,8 +39,8 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request, roomID string) boo
 	}
 	token := r.URL.Query().Get("token")
 	websocket.Server{
-		// Any origin: guests hold no cookies, so a page elsewhere gains nothing a LAN guest lacks,
-		// and native apps send none.
+		// The caller checks the origin (core/api's same-site rule). x/net's default handshake would
+		// refuse native apps, which send none.
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
 		Handler:   func(ws *websocket.Conn) { h.serve(ws, token) },
 	}.ServeHTTP(w, r)

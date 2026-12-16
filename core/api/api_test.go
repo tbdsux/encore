@@ -43,10 +43,13 @@ func TestSystemInfo(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	caps, _ := body["capabilities"].(map[string]any)
-	for _, key := range []string{"ytDlpAvailable", "aiWorkerOnline", "lrclibMirrorReady", "hostPinEnabled", "guestDownloadsAllowed"} {
+	for _, key := range []string{"ytDlpAvailable", "aiWorkerOnline", "lrclibMirrorReady", "hostPinEnabled"} {
 		if caps[key] != false {
 			t.Errorf("capabilities.%s = %v, want false", key, caps[key])
 		}
+	}
+	if caps["guestDownloadsAllowed"] != true { // with the host PIN off, anyone may save
+		t.Errorf("capabilities.guestDownloadsAllowed = %v, want true", caps["guestDownloadsAllowed"])
 	}
 	if worker, _ := body["aiWorker"].(map[string]any); worker["state"] != ai.StateOff || body["musicFolder"] != false || body["ytDlpVersion"] != nil {
 		t.Errorf("without tools: aiWorker %v, musicFolder %v, ytDlpVersion %v", body["aiWorker"], body["musicFolder"], body["ytDlpVersion"])

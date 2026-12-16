@@ -82,10 +82,18 @@ type Room struct {
 }
 
 // Session is a joined guest's identity (JoinResponse): the token reconnects the WebSocket as them.
+// A host's session also holds a host token, for the REST routes only the host may call.
 type Session struct {
-	GuestID    string `json:"guestId"`
-	GuestToken string `json:"guestToken"`
-	Room       Room   `json:"room"`
+	GuestID    string     `json:"guestId"`
+	GuestToken string     `json:"guestToken"`
+	Room       Room       `json:"room"`
+	HostToken  *AuthToken `json:"hostToken,omitempty"`
+}
+
+// AuthToken is a signed host token and when it expires (openapi.yaml's AuthToken).
+type AuthToken struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 // OnlineCandidate is an online track queued to play live (openapi.yaml's OnlineCandidate).
@@ -169,16 +177,21 @@ type QueueUpdate struct {
 const maxQueue = 500
 
 // Hub runs this server's party room: one per living room, created by the first host and kept
-// until the server stops.
-// shortcut: in memory only; a restart starts a new room, which guests' phones join again by
-// themselves. Persist it in core/index if parties must outlive restarts.
+// until the server stops. It also keeps the optional host PIN (plan §8.3).
+// shortcut: the room is in memory only; a restart starts a new room, which guests' phones and
+// the host's Controller join again by themselves. Persist it in core/index if parties must
+// outlive restarts.
 type Hub struct {
 	// Song names a library song for queue.add: its title and artist, or an error for none.
 	Song func(ctx context.Context, id string) (title, artist string, err error)
 
-	mu   sync.Mutex
-	room *room
-	now  func() time.Time
+	mu      sync.Mutex
+	room    *room
+	now     func() time.Time
+	store   Store
+	pin     string // the stored PIN record; "" while the PIN is off
+	key     []byte // signs host tokens
+	guesses map[string]*guesses
 }
 
 type room struct {
@@ -193,33 +206,80 @@ type room struct {
 	lastID   int
 }
 
-// NewHub returns a hub with no room yet; song names library songs (see Hub.Song).
-func NewHub(song func(ctx context.Context, id string) (title, artist string, err error)) *Hub {
-	return &Hub{Song: song, now: time.Now}
+// NewHub returns a hub with no room yet; song names library songs (see Hub.Song) and store keeps
+// the host PIN (nil: in memory).
+//
+//nolint:contextcheck // reads two settings once at startup; a context would change every caller
+func NewHub(song func(ctx context.Context, id string) (title, artist string, err error), store Store) *Hub {
+	if store == nil {
+		store = MemoryStore{}
+	}
+	h := &Hub{Song: song, now: time.Now, store: store, guesses: map[string]*guesses{}}
+	h.loadAuth(context.Background())
+	return h
 }
 
 // host is the profile a host session joins with: the Controller queues songs under it.
 var host = Profile{Nickname: "Host", Avatar: Avatar{Emoji: "🎤", Color: "#f6c159"}, DeviceRole: RoleHost}
 
-// Host returns a new host session for the active room, starting the room when there is none
-// (created true).
-// shortcut: whoever asks becomes a host, as the plan's PIN-off default trusts the LAN; the host
-// PIN gates this once it lands.
-func (h *Hub) Host() (s Session, created bool) {
+// Host returns a host session for the active room, starting the room when there is none
+// (created true). With the PIN on it takes a current host token (HostToken), else ErrForbidden;
+// off, anyone on the LAN may host (plan §8.3). guestToken's guest, when the room has it, becomes
+// a host, keeping its requests; else a new host joins as p (a guest's phone), or nil: the
+// Controller's "Host".
+func (h *Hub) Host(token string, p *Profile, guestToken string) (s Session, created bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.pin != "" && !h.validToken(token) {
+		return Session{}, false, ErrForbidden
+	}
+	promote := ""
+	if h.room != nil {
+		promote = h.room.tokens[guestToken]
+	}
+	profile := host
+	if p != nil && promote == "" {
+		p.DeviceRole = RoleHost
+		if profile, err = validOrErr(*p); err != nil {
+			return Session{}, false, err
+		}
+	}
 	if h.room == nil {
 		h.room = &room{
 			id:       randomHex(8),
 			code:     roomCode(),
-			settings: Settings{FairRotation: true, StageTheme: "lyrics_first"},
+			settings: Settings{FairRotation: true, HostPinEnabled: h.pin != "", StageTheme: "lyrics_first"},
 			tokens:   map[string]string{},
 			clients:  map[*client]bool{},
 		}
 		h.room.playback = h.idle()
 		created = true
 	}
-	return h.join(host), created
+	if promote != "" {
+		i := slices.IndexFunc(h.room.guests, func(g Guest) bool { return g.ID == promote })
+		h.room.guests[i].DeviceRole = RoleHost
+		s = Session{GuestID: promote, GuestToken: guestToken, Room: h.room.rest()}
+	} else {
+		s = h.join(profile)
+	}
+	t := h.token()
+	s.HostToken = &t
+	h.broadcast("room.snapshot", h.snapshot()) // a phone that becomes host shows as one
+	return s, created, nil
+}
+
+// GuestDownloads reports whether guests may save songs offline (the room's Allow Guest Downloads).
+func (h *Hub) GuestDownloads() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.room != nil && h.room.settings.AllowGuestDownloads
+}
+
+func validOrErr(p Profile) (Profile, error) {
+	if p, ok := validProfile(p); ok {
+		return p, nil
+	}
+	return p, ErrInvalid
 }
 
 // Active returns the active room.
@@ -249,20 +309,33 @@ func (h *Hub) Join(roomID string, p Profile) (Session, error) {
 	return s, nil
 }
 
-// UpdateSettings changes room roomID's settings for the host whose token this is.
-func (h *Hub) UpdateSettings(roomID, token string, u SettingsUpdate) (Settings, error) {
+// UpdateSettings changes room roomID's settings for the host whose guest token this is. A
+// hostPin turns the PIN on or changes it, and hostPinEnabled false turns it off (setPIN).
+func (h *Hub) UpdateSettings(ctx context.Context, roomID, token string, u SettingsUpdate) (Settings, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.room == nil || h.room.id != roomID {
 		return Settings{}, ErrNoRoom
 	}
-	if g, ok := h.guest(h.room.tokens[token]); !ok || g.DeviceRole != RoleHost {
+	g, ok := h.guest(h.room.tokens[token])
+	if !ok || g.DeviceRole != RoleHost {
 		return Settings{}, ErrForbidden
 	}
-	// shortcut: no host PIN yet; it lands with host-only access control.
-	if u.HostPinEnabled != nil && *u.HostPinEnabled || u.HostPin != nil ||
+	off := u.HostPinEnabled != nil && !*u.HostPinEnabled
+	on := u.HostPinEnabled != nil && *u.HostPinEnabled
+	if u.HostPin != nil && (off || !pinFormat.MatchString(*u.HostPin)) || on && u.HostPin == nil && h.pin == "" ||
 		u.StageTheme != nil && !slices.Contains(stageThemes, *u.StageTheme) {
 		return Settings{}, ErrInvalid
+	}
+	switch {
+	case u.HostPin != nil:
+		if err := h.setPIN(ctx, *u.HostPin, g.ID); err != nil {
+			return Settings{}, err
+		}
+	case off && h.pin != "":
+		if err := h.setPIN(ctx, "", g.ID); err != nil {
+			return Settings{}, err
+		}
 	}
 	s := &h.room.settings
 	if u.FairRotation != nil {

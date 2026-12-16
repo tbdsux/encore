@@ -2,21 +2,28 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
+	"strconv"
 
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/party"
 )
 
-// roomRoutes serves the party room: starting or rejoining it as the host, finding it, joining it
-// as a guest, its settings, and its WebSocket.
-func roomRoutes(mux *http.ServeMux, opts Options) {
-	hub := party.NewHub(func(ctx context.Context, id string) (string, string, error) {
+// newHub is the party room's hub; the library index keeps its host PIN, when there is one.
+func newHub(opts Options) *party.Hub {
+	var store party.Store
+	if opts.Songs != nil {
+		store = indexStore{opts.Songs}
+	}
+	return party.NewHub(func(ctx context.Context, id string) (string, string, error) {
 		if opts.Songs == nil {
 			return "", "", errors.New("no music library")
 		}
@@ -27,10 +34,73 @@ func roomRoutes(mux *http.ServeMux, opts Options) {
 		var m struct{ Title, Artist string }
 		err = json.Unmarshal(s.Manifest, &m)
 		return m.Title, m.Artist, err
+	}, store)
+}
+
+// indexStore keeps the hub's host PIN in the library index's settings.
+type indexStore struct{ db *sql.DB }
+
+func (s indexStore) Setting(ctx context.Context, key string) (string, error) {
+	return index.Setting(ctx, s.db, key)
+}
+
+func (s indexStore) SetSetting(ctx context.Context, key, value string) error {
+	return index.SetSetting(ctx, s.db, key, value)
+}
+
+// roomRoutes serves the party room: the host PIN, starting or rejoining the room as the host,
+// finding it, joining it as a guest, its settings, and its WebSocket.
+func roomRoutes(mux *http.ServeMux, hub *party.Hub) {
+	mux.HandleFunc("POST /api/v1/auth/host-pin", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Pin string `json:"pin"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			problem(w, http.StatusBadRequest, `Send {"pin": <the host PIN's 4 digits>}.`)
+			return
+		}
+		token, err := hub.HostToken(clientAddr(r), body.Pin, bearer(r))
+		var locked *party.LockedOutError
+		switch {
+		case errors.As(err, &locked):
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))
+			wait := "a minute"
+			if mins := int(math.Ceil(locked.RetryAfter.Minutes())); mins > 1 {
+				wait = fmt.Sprintf("%d minutes", mins)
+			}
+			problem(w, http.StatusTooManyRequests, "Too many wrong PINs: try again in "+wait+".")
+		case errors.Is(err, party.ErrWrongPIN):
+			problem(w, http.StatusForbidden, "That is not the host PIN.")
+		case errors.Is(err, party.ErrInvalid):
+			problem(w, http.StatusBadRequest, "The host PIN is 4 digits.")
+		case err != nil:
+			serverError(w, err)
+		default:
+			writeJSON(w, http.StatusOK, "application/json", token)
+		}
 	})
 
 	mux.HandleFunc("POST /api/v1/rooms", func(w http.ResponseWriter, r *http.Request) {
-		s, created := hub.Host()
+		var body struct { // HostRequest: all optional
+			party.Profile
+			GuestToken string `json:"guestToken"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			problem(w, http.StatusBadRequest, "The body must be a JSON object with nickname and avatar.")
+			return
+		}
+		var p *party.Profile // a phone becoming host names itself; the Controller sends none
+		if body.Nickname != "" || body.Avatar != (party.Avatar{}) {
+			p = &body.Profile
+		}
+		s, created, err := hub.Host(bearer(r), p, body.GuestToken)
+		if errors.Is(err, party.ErrForbidden) {
+			problem(w, http.StatusForbidden, "The host PIN is on: enter it to host.")
+			return
+		}
+		if roomError(w, err) {
+			return
+		}
 		s.Room.JoinURL = joinURL(r, s.Room.Code)
 		status := http.StatusOK
 		if created {
@@ -69,8 +139,11 @@ func roomRoutes(mux *http.ServeMux, opts Options) {
 			problem(w, http.StatusBadRequest, "The body must be a JSON object of settings.")
 			return
 		}
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		s, err := hub.UpdateSettings(r.PathValue("roomId"), token, u)
+		s, err := hub.UpdateSettings(r.Context(), r.PathValue("roomId"), bearer(r), u)
+		if errors.Is(err, party.ErrInvalid) {
+			problem(w, http.StatusBadRequest, "A host PIN is 4 digits, and a theme one of the Stage's.")
+			return
+		}
 		if !roomError(w, err) {
 			writeJSON(w, http.StatusOK, "application/json", s)
 		}
@@ -81,6 +154,17 @@ func roomRoutes(mux *http.ServeMux, opts Options) {
 			problem(w, http.StatusNotFound, "No such room: it ended, or the server restarted.")
 		}
 	})
+}
+
+// clientAddr names the asker for the host PIN's guess limit: its IP address.
+// shortcut: behind a proxy (the web dev server) every client is the proxy, so they share one limit;
+// take X-Forwarded-For from a configured proxy if Encore is ever served behind one.
+func clientAddr(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // roomError writes the problem for a Hub error; false for none.

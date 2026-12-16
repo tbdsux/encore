@@ -39,6 +39,10 @@ type Options struct {
 	AI *ai.Runner
 	// Catalog is the song catalog (core/catalog); nil serves an empty one.
 	Catalog *catalog.Catalog
+	// TrustedOrigins are origins besides this server's own whose pages may change things here
+	// and open the room socket (scheme://host, as http.CrossOriginProtection takes them): the
+	// desktop app's own pages.
+	TrustedOrigins []string
 }
 
 // SystemInfo is the body of GET /api/v1/system/info (openapi.yaml#/components/schemas/SystemInfo).
@@ -63,21 +67,25 @@ type Capabilities struct {
 // New returns the handler for /api/v1, /ws and, when opts.Web is set, the web app.
 func New(opts Options) http.Handler {
 	mux := http.NewServeMux()
+	hub := newHub(opts)
 	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, "application/json", systemInfo(r.Context(), opts, opts.AI.Status()))
+		info := systemInfo(r.Context(), opts, opts.AI.Status())
+		info.Capabilities.HostPinEnabled = hub.PINEnabled()
+		info.Capabilities.GuestDownloadsAllowed = !hub.PINEnabled() || hub.GuestDownloads()
+		writeJSON(w, http.StatusOK, "application/json", info)
 	})
 	songRoutes(mux, opts)
 	downloadRoutes(mux, opts)
 	jobRoutes(mux, opts)
 	catalogRoutes(mux, opts)
 	fixRoutes(mux, opts)
-	roomRoutes(mux, opts)
+	roomRoutes(mux, hub)
 	if opts.Web != nil {
 		mux.Handle("/", SPA(opts.Web))
 	} else {
 		mux.HandleFunc("/", notFound)
 	}
-	return mux
+	return guard(opts, hub, mux)
 }
 
 // systemInfo reports what this server can do now, with worker as the AI worker's status.

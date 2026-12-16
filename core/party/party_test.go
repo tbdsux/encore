@@ -64,15 +64,15 @@ func TestInsertAtRotation(t *testing.T) {
 	}
 }
 
-// newRoom starts a room on a hub whose clock stands still at 1000 s; host is its host.
+// newRoom starts a room on a hub whose clock stands still at 1000 s, until moved; host is its host.
 func newRoom(t *testing.T) (h *Hub, host Session, clock *time.Time) {
 	t.Helper()
-	h = NewHub(songs)
+	h = NewHub(songs, nil)
 	at := time.UnixMilli(1_000_000)
 	h.now = func() time.Time { return at }
-	host, created := h.Host()
-	if !created || host.Room.Code == "" || len(host.Room.Code) != 4 {
-		t.Fatalf("Host() = %+v, created %v", host, created)
+	host, created, err := h.Host("", nil, "")
+	if err != nil || !created || host.Room.Code == "" || len(host.Room.Code) != 4 || host.HostToken == nil {
+		t.Fatalf("Host() = %+v, created %v, %v", host, created, err)
 	}
 	return h, host, &at
 }
@@ -143,7 +143,7 @@ func TestPermissions(t *testing.T) {
 
 func TestJoinAndSettings(t *testing.T) {
 	h, host, _ := newRoom(t)
-	if again, created := h.Host(); created || again.Room.ID != host.Room.ID || again.GuestToken == host.GuestToken {
+	if again, created, _ := h.Host("", nil, ""); created || again.Room.ID != host.Room.ID || again.GuestToken == host.GuestToken {
 		t.Errorf("second Host() = %+v, created %v: want the same room, a new token", again, created)
 	}
 	ok := Profile{Nickname: " Ada ", Avatar: Avatar{"🦊", "#fa8746"}}
@@ -165,16 +165,17 @@ func TestJoinAndSettings(t *testing.T) {
 	}
 	guest, _ := h.Join(host.Room.ID, ok)
 	off, classic := false, "classic"
-	if _, err := h.UpdateSettings(host.Room.ID, guest.GuestToken, SettingsUpdate{FairRotation: &off}); !errors.Is(err, ErrForbidden) {
+	ctx := t.Context()
+	if _, err := h.UpdateSettings(ctx, host.Room.ID, guest.GuestToken, SettingsUpdate{FairRotation: &off}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a guest changes settings: %v", err)
 	}
-	s, err := h.UpdateSettings(host.Room.ID, host.GuestToken, SettingsUpdate{FairRotation: &off, StageTheme: &classic})
+	s, err := h.UpdateSettings(ctx, host.Room.ID, host.GuestToken, SettingsUpdate{FairRotation: &off, StageTheme: &classic})
 	if err != nil || s.FairRotation || s.StageTheme != "classic" || h.room.playback.Theme != "classic" {
 		t.Errorf("UpdateSettings = %+v, %v; playback theme %q", s, err, h.room.playback.Theme)
 	}
-	on, odd := true, "disco"
-	for _, u := range []SettingsUpdate{{HostPinEnabled: &on}, {StageTheme: &odd}} {
-		if _, err := h.UpdateSettings(host.Room.ID, host.GuestToken, u); !errors.Is(err, ErrInvalid) {
+	on, odd, short := true, "disco", "123"
+	for _, u := range []SettingsUpdate{{HostPinEnabled: &on}, {StageTheme: &odd}, {HostPin: &short}, {HostPinEnabled: &off, HostPin: new("1234")}} {
+		if _, err := h.UpdateSettings(ctx, host.Room.ID, host.GuestToken, u); !errors.Is(err, ErrInvalid) {
 			t.Errorf("UpdateSettings(%+v): %v", u, err)
 		}
 	}
