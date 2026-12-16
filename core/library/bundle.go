@@ -139,7 +139,7 @@ func readBundle(path string) (index.Song, error) {
 	}
 	return index.Song{
 		ID: m.ID, Path: path, Title: m.Title, Artist: m.Artist, Album: m.Album, Manifest: manifest.Bytes(),
-		Lyrics: text, LyricsWords: lyrics.Parse(text, m.DurationMs).Words(),
+		Lyrics: text, LyricsWords: lyrics.Parse(text, m.DurationMs).Words(), OwnOffset: IsFolderBundle(path),
 	}, nil
 }
 

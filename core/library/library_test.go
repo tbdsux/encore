@@ -264,7 +264,7 @@ func TestScanDuplicateAndMovedBundles(t *testing.T) {
 			t.Fatalf("scan %d: song at %q, %v; want it to stay at %q", scan+1, s.Path, err, first)
 		}
 	}
-	if _, err := index.SetLyricOffset(ctx, db, id, 250); err != nil {
+	if _, err := SetLyricOffset(ctx, db, id, 250); err != nil {
 		t.Fatal(err)
 	}
 

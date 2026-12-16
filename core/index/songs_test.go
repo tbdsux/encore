@@ -165,6 +165,14 @@ func TestLyricOffsetOutlivesRescans(t *testing.T) {
 	if s, err := GetSong(ctx, db, "1"); err != nil || string(s.Manifest) != `{"id":"1","lyricOffsetMs":-250}` {
 		t.Errorf("after rescan = %s %v", s.Manifest, err)
 	}
+	// A folder bundle's manifest.json holds its own nudge: the ai-separator CLI baked it in.
+	song.OwnOffset, song.Size = true, 3
+	if err := PutSong(ctx, db, song); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := GetSong(ctx, db, "1"); err != nil || string(s.Manifest) != `{"id":"1","lyricOffsetMs":0}` {
+		t.Errorf("after rescan of a song with its own nudge = %s %v", s.Manifest, err)
+	}
 	if _, err := SetLyricOffset(ctx, db, "nope", 1); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("SetLyricOffset(unknown) = %v", err)
 	}

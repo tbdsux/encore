@@ -21,6 +21,10 @@ type Song struct {
 	Manifest             []byte // JSON, manifest.schema.json
 	Lyrics               string // lyrics found at scan (sidecar file or embedded tag), as written
 	LyricsWords          string // their sung words, for lyric-snippet search
+	// OwnOffset: Manifest's lyricOffsetMs is the song's nudge (a folder bundle's manifest.json,
+	// where library.SetLyricOffset saves it and the ai-separator CLI clears it once baked in), so a
+	// rescan takes it rather than keeping the index's.
+	OwnOffset bool
 }
 
 // Stamp is what a rescan compares to tell whether a file changed.
@@ -38,9 +42,11 @@ func PutSong(ctx context.Context, db *sql.DB, s Song) error {
 	defer func() { _ = tx.Rollback() }()
 	// A saved lyric nudge is the user's, not the file's: it outlives rescans of a changed file.
 	var offset sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT json_extract(manifest, '$.lyricOffsetMs') FROM songs WHERE id = ? OR path = ? LIMIT 1`,
-		s.ID, s.Path).Scan(&offset); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+	if !s.OwnOffset {
+		if err := tx.QueryRowContext(ctx, `SELECT json_extract(manifest, '$.lyricOffsetMs') FROM songs WHERE id = ? OR path = ? LIMIT 1`,
+			s.ID, s.Path).Scan(&offset); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 	}
 	// A file that changed at the same path keeps its id; drop any row for either first.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM songs_fts WHERE id IN (SELECT id FROM songs WHERE id = ? OR path = ?)`, s.ID, s.Path); err != nil {

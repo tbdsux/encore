@@ -226,6 +226,19 @@ func TestEditsOutliveTheIndex(t *testing.T) {
 	if err != nil || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != -1500 || !m.Reviewed || m.Title != "Paper Lanterns" {
 		t.Fatalf("rescanned manifest = %s, %v; want the nudge and reviewed kept", s.Manifest, err)
 	}
+	// The ai-separator CLI bakes the nudge into the lyrics and clears it in manifest.json.
+	if err := EditManifest(path, func(m map[string]json.RawMessage) error {
+		m["lyricOffsetMs"] = json.RawMessage("0")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := IndexBundle(ctx, db, path); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = index.GetSong(ctx, db, id); err != nil || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != 0 {
+		t.Fatalf("manifest after the CLI cleared the nudge = %s, %v; want lyricOffsetMs 0", s.Manifest, err)
+	}
 
 	if err := Trash(ctx, db, id); err != nil {
 		t.Fatal(err)
