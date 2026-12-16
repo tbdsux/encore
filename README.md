@@ -193,6 +193,16 @@ Each bad result has a button in the app; none needs a folder deleted or the song
 - **Wrong recording or gone:** a catalog row with a song, or one whose fetch found no upload or broke, has a **More** menu. **Choose another upload…** lists the other ranked uploads, and **Paste a YouTube link…** takes any upload's link; either downloads it, saves a new bundle in place of the old and splits it. **Remove from library** (for a song) cancels the song's jobs and moves its bundle into `.encore-trash` in its folder (which the scan skips; move it back to restore it), and the entry shows **Get** again.
 - **`lyrics.line.json`:** every bundle keeps the line-timed lyrics its words were aligned from beside `lyrics.json`, so a re-sync starts again from them, not from the last alignment; a nudge that a re-sync made part of the timing moves them too. A bundle word-synced before it existed gets it from the lines of its current lyrics at its first re-sync, or from the record when it takes other lyrics.
 
+#### The party room
+
+Opening the Controller starts the party room (`POST /api/v1/rooms`), or rejoins it after a reload: the queue lives there, so it survives the reload and shows guests' requests. A server runs one room, kept in memory until it stops.
+
+- **Stage:** **Open Stage** (a window of its own in the desktop app), or `/stage` in a TV's browser, follows the room: the song being sung, its lyrics on the Controller's clock (play, pause, seek, tempo and lyric timing), Up next, the room code, and a QR code that opens the guest Remote. The Controller's Classic / Modern buttons switch its theme.
+- **Guests** scan the code (or open **Guest remote**'s address), pick a name and an avatar, search the library and queue songs; no account. They can remove their own requests, and the host any. A phone that wakes from its lock screen reconnects by itself.
+- **Singers take turns** (on by default): each request goes after every other singer's earlier turns, round-robin by singer name. Off, requests queue in the order they come.
+
+The QR code names this computer's address on the LAN, with the port the Controller was opened on. The desktop app serves phones on port 8080 of every interface (another free port when that one is taken). In development, phones reach the web dev server only when it listens on the LAN: `bun run --cwd apps/web dev --host`.
+
 #### LAN playback and HTTPS
 
 Phones and tablets on the same network play from encore-server at `http://<this-computer's-ip>:8080`. Over plain HTTP the browser allows no `AudioWorklet`, so they play with a simpler engine: stems and their sliders work, but key and tempo are off and say why. To get key and tempo there too, serve HTTPS with a certificate those devices trust, made with [mkcert](https://github.com/FiloSottile/mkcert):
