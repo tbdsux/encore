@@ -17,7 +17,7 @@ import {
 } from '@encore/ui';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   aiWorker,
@@ -709,7 +709,7 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
             />
           </div>
         )}
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 gap-5">
           <div className="grid gap-2">
             <h1 className="font-display text-3xl leading-tight font-heavy text-balance @3xl:text-4xl">
               {item.title}
@@ -1094,10 +1094,8 @@ function SongProgress({
 
   return (
     <div className="grid gap-4">
-      <div
-        className="grid min-h-[5.5rem] content-start gap-1"
-        style={{ '--encore-lyric-modern-size': 'var(--encore-font-size-xl)' } as CSSProperties}
-      >
+      {/* Room for a hint row and three lines (leading-snug), so line changes don't shift the title. */}
+      <div className="grid min-h-[calc(2.25rem+var(--encore-lyric-modern-size)*4.125)] content-start gap-2 [--encore-lyric-modern-size:var(--encore-font-size-2xl)] @5xl:[--encore-lyric-modern-size:var(--encore-font-size-3xl)]">
         {status ? (
           <output className={cn('block', playback.error ? 'text-danger' : 'text-fg-secondary')}>
             {status}
