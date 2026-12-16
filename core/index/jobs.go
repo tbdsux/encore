@@ -12,13 +12,12 @@ import (
 	"time"
 )
 
-// Job is one persisted download or AI job (openapi.yaml#/components/schemas/Job, minus results).
+// Job is one persisted download job (openapi.yaml#/components/schemas/Job).
 type Job struct {
 	ID, Type, Status, SongID, CatalogID, Error string // Error also says why a queued job waits
 	Priority                                   int
-	Attempts                                   int  // claims since it was queued or retried, less those Released
-	Stops                                      int  // times Encore crashed or its worker was killed during it
-	AlignOnly                                  bool // an ai_upgrade that only aligns the lyrics again with the song's stems
+	Attempts                                   int // claims since it was queued or retried, less those Released
+	Stops                                      int // times Encore crashed during it
 	// Unix nanoseconds. UpdatedAt is when a done, failed or cancelled job finished; NotBefore (0:
 	// now) is when a requeued job may run again; StartedAt (0: never) is its last claim.
 	CreatedAt, UpdatedAt, NotBefore, StartedAt int64
@@ -27,7 +26,6 @@ type Job struct {
 // Job types and statuses, as the jobs table and the API spell them.
 const (
 	JobDownload  = "offline_download"
-	JobUpgrade   = "ai_upgrade"
 	JobQueued    = "queued"
 	JobRunning   = "running"
 	JobDone      = "done"
@@ -42,9 +40,9 @@ var ErrFinished = errors.New("index: the job already finished")
 const maxStops = 3
 
 // jobPrefixes starts each job type's ids, so a log line's id tells what kind of job it is.
-var jobPrefixes = map[string]string{JobDownload: "dl", JobUpgrade: "ai"}
+var jobPrefixes = map[string]string{JobDownload: "dl"}
 
-const jobColumns = `id, type, status, song_id, catalog_id, error, priority, created_at, updated_at, attempts, not_before, started_at, stops, align_only`
+const jobColumns = `id, type, status, song_id, catalog_id, error, priority, created_at, updated_at, attempts, not_before, started_at, stops`
 
 // newest matches a job (the table aliased jobs) that no newer job of its type for the same catalog
 // entry or, without one, song followed.
@@ -65,8 +63,7 @@ func typeList(types []string) string {
 const forTarget = `((? != '' AND song_id = ?) OR (? != '' AND catalog_id = ?))`
 
 // AddJob queues j (ID, Type and SongID or CatalogID set; Status forced to queued) unless a queued
-// or running job of the same type for the same song (ai_upgrade) or catalog entry
-// (offline_download) exists, in which case it returns that one. A priority above the existing
+// or running job of the same type for the same song or catalog entry exists, in which case it returns that one. A priority above the existing
 // queued job's raises it and ends any wait: the user asked for this one now.
 func AddJob(ctx context.Context, db *sql.DB, j Job) (Job, error) {
 	prefix, ok := jobPrefixes[j.Type]
@@ -102,8 +99,8 @@ func AddJob(ctx context.Context, db *sql.DB, j Job) (Job, error) {
 		j.ID = prefix + "-" + hex.EncodeToString(b[:])
 	}
 	j.Status, j.Error, j.CreatedAt, j.UpdatedAt, j.Attempts, j.NotBefore, j.StartedAt, j.Stops = JobQueued, "", now, now, 0, 0, 0, 0
-	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		j.ID, j.Type, j.Status, j.SongID, j.CatalogID, j.Error, j.Priority, j.CreatedAt, j.UpdatedAt, j.Attempts, j.NotBefore, j.StartedAt, j.Stops, j.AlignOnly); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		j.ID, j.Type, j.Status, j.SongID, j.CatalogID, j.Error, j.Priority, j.CreatedAt, j.UpdatedAt, j.Attempts, j.NotBefore, j.StartedAt, j.Stops); err != nil {
 		return Job{}, err
 	}
 	return j, tx.Commit()
@@ -121,15 +118,15 @@ func NextJob(ctx context.Context, db *sql.DB, typ string) (j Job, ok bool, err e
 }
 
 // Requeue puts a running job back in the queue to run again no sooner than notBefore, with msg
-// saying why it waits; stopped counts it as a stop (Job.Stops), e.g. its worker was killed. It
-// returns sql.ErrNoRows when no running job has the id, e.g. one that was cancelled meanwhile.
-func Requeue(ctx context.Context, db *sql.DB, id string, notBefore time.Time, msg string, stopped bool) error {
+// saying why it waits. It returns sql.ErrNoRows when no running job has the id, e.g. one that was
+// cancelled meanwhile.
+func Requeue(ctx context.Context, db *sql.DB, id string, notBefore time.Time, msg string) error {
 	var at int64
 	if !notBefore.IsZero() { // the zero Time has no unix nanoseconds
 		at = notBefore.UnixNano()
 	}
-	return oneRow(db.ExecContext(ctx, `UPDATE jobs SET status = 'queued', not_before = ?, error = ?, stops = stops + ?, updated_at = ?
-		WHERE id = ? AND status = 'running'`, at, msg, stopped, time.Now().UnixNano(), id)) // true binds as 1
+	return oneRow(db.ExecContext(ctx, `UPDATE jobs SET status = 'queued', not_before = ?, error = ?, updated_at = ?
+		WHERE id = ? AND status = 'running'`, at, msg, time.Now().UnixNano(), id))
 }
 
 // Release puts a running job back in the queue without counting its claim, with msg saying why it
@@ -138,13 +135,6 @@ func Requeue(ctx context.Context, db *sql.DB, id string, notBefore time.Time, ms
 func Release(ctx context.Context, db *sql.DB, id, msg string) error {
 	return oneRow(db.ExecContext(ctx, `UPDATE jobs SET status = 'queued', attempts = MAX(attempts - 1, 0), error = ?, updated_at = ?
 		WHERE id = ? AND status = 'running'`, msg, time.Now().UnixNano(), id))
-}
-
-// SetAlignOnly records whether a job only aligns its song's lyrics again, as its runner decided
-// when it claimed it.
-func SetAlignOnly(ctx context.Context, db *sql.DB, id string, alignOnly bool) error {
-	_, err := db.ExecContext(ctx, `UPDATE jobs SET align_only = ? WHERE id = ?`, alignOnly, id)
-	return err
 }
 
 // oneRow turns an update that changed no row into sql.ErrNoRows.
@@ -183,8 +173,7 @@ func CancelJob(ctx context.Context, db *sql.DB, id string) (Job, error) {
 }
 
 // CancelJobs marks queued and running jobs cancelled and returns them: every one when
-// catalogIDs is nil, else the downloads of those catalog entries and the ai_upgrade jobs of
-// their linked songs. Like CancelJob, it leaves stopping running work to the caller.
+// catalogIDs is nil, else the downloads of those catalog entries. Like CancelJob, it leaves stopping running work to the caller.
 func CancelJobs(ctx context.Context, db *sql.DB, catalogIDs []string) ([]Job, error) {
 	ids, err := json.Marshal(catalogIDs)
 	if err != nil {
@@ -192,8 +181,7 @@ func CancelJobs(ctx context.Context, db *sql.DB, catalogIDs []string) ([]Job, er
 	}
 	return queryJobs(ctx, db, `UPDATE jobs SET status = 'cancelled', updated_at = ?1
 		WHERE status IN ('queued', 'running') AND (?2
-			OR catalog_id IN (SELECT value FROM json_each(?3))
-			OR (type = 'ai_upgrade' AND song_id IN (SELECT song_id FROM catalog WHERE song_id != '' AND id IN (SELECT value FROM json_each(?3)))))
+			OR catalog_id IN (SELECT value FROM json_each(?3)))
 		RETURNING `+jobColumns, time.Now().UnixNano(), catalogIDs == nil, string(ids))
 }
 
@@ -300,6 +288,6 @@ func oneJob(row *sql.Row) (Job, bool, error) {
 func scanJob(row interface{ Scan(dest ...any) error }) (Job, error) {
 	var j Job
 	err := row.Scan(&j.ID, &j.Type, &j.Status, &j.SongID, &j.CatalogID, &j.Error, &j.Priority, &j.CreatedAt, &j.UpdatedAt,
-		&j.Attempts, &j.NotBefore, &j.StartedAt, &j.Stops, &j.AlignOnly)
+		&j.Attempts, &j.NotBefore, &j.StartedAt, &j.Stops)
 	return j, err
 }

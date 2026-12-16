@@ -34,28 +34,28 @@ func TestAddJob(t *testing.T) {
 		return got
 	}
 
-	first := add(Job{Type: JobUpgrade, SongID: "s1", Status: JobDone})
-	if !regexp.MustCompile(`^ai-[0-9a-f]{16}$`).MatchString(first.ID) || first.Status != JobQueued || first.CreatedAt == 0 {
-		t.Fatalf("AddJob = %+v, want a queued job with an ai- id", first)
+	first := add(Job{Type: JobDownload, SongID: "s1", Status: JobDone})
+	if !regexp.MustCompile(`^dl-[0-9a-f]{16}$`).MatchString(first.ID) || first.Status != JobQueued || first.CreatedAt == 0 {
+		t.Fatalf("AddJob = %+v, want a queued job with a dl- id", first)
 	}
-	if again := add(Job{Type: JobUpgrade, SongID: "s1"}); again.ID != first.ID {
-		t.Errorf("second ai_upgrade for s1 = %s, want the queued %s", again.ID, first.ID)
+	if again := add(Job{Type: JobDownload, SongID: "s1"}); again.ID != first.ID {
+		t.Errorf("second download for s1 = %s, want the queued %s", again.ID, first.ID)
 	}
-	if raised := add(Job{Type: JobUpgrade, SongID: "s1", Priority: 10}); raised.ID != first.ID || raised.Priority != 10 {
-		t.Errorf("upgrade-now = %+v, want %s raised to priority 10", raised, first.ID)
+	if raised := add(Job{Type: JobDownload, SongID: "s1", Priority: 10}); raised.ID != first.ID || raised.Priority != 10 {
+		t.Errorf("Get now = %+v, want %s raised to priority 10", raised, first.ID)
 	}
-	if kept := add(Job{Type: JobUpgrade, SongID: "s1", Priority: 5}); kept.Priority != 10 {
+	if kept := add(Job{Type: JobDownload, SongID: "s1", Priority: 5}); kept.Priority != 10 {
 		t.Errorf("lower priority = %d, want 10 kept", kept.Priority)
 	}
 	// Do next on a job waiting out a requeue makes it run next, not after its wait.
 	if _, err := db.ExecContext(ctx, `UPDATE jobs SET not_before = ? WHERE id = ?`, time.Now().Add(time.Hour).UnixNano(), first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if now := add(Job{Type: JobUpgrade, SongID: "s1", Priority: 20}); now.NotBefore != 0 {
-		t.Errorf("upgrade-now on a waiting job = %+v, want its wait ended", now)
+	if now := add(Job{Type: JobDownload, SongID: "s1", Priority: 20}); now.NotBefore != 0 {
+		t.Errorf("Get now on a waiting job = %+v, want its wait ended", now)
 	}
-	if other := add(Job{Type: JobUpgrade, SongID: "s2"}); other.ID == first.ID {
-		t.Error("ai_upgrade for s2 reused s1's job")
+	if other := add(Job{Type: JobDownload, SongID: "s2"}); other.ID == first.ID {
+		t.Error("download for s2 reused s1's job")
 	}
 	dl := add(Job{Type: JobDownload, CatalogID: "queen-bohemian-rhapsody"})
 	if !regexp.MustCompile(`^dl-[0-9a-f]{16}$`).MatchString(dl.ID) {
@@ -68,22 +68,23 @@ func TestAddJob(t *testing.T) {
 		t.Errorf("AddJob replaced the given id with %q", named.ID)
 	}
 
-	// A running job still blocks a duplicate; a finished one does not.
+	// A running job still blocks a duplicate; a finished one does not. The first, at priority 20,
+	// runs first.
 	claimed, _, err := NextJob(ctx, db, JobDownload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again := add(Job{Type: JobDownload, CatalogID: claimed.CatalogID}); again.ID != claimed.ID || again.Status != JobRunning {
+	if again := add(Job{Type: JobDownload, SongID: claimed.SongID}); again.ID != claimed.ID || again.Status != JobRunning {
 		t.Errorf("download while running = %+v, want the running %s", again, claimed.ID)
 	}
 	if err := FinishJob(ctx, db, claimed.ID, JobFailed, "No synced lyrics.", ""); err != nil {
 		t.Fatal(err)
 	}
-	if retry := add(Job{Type: JobDownload, CatalogID: claimed.CatalogID}); retry.ID == claimed.ID {
+	if retry := add(Job{Type: JobDownload, SongID: claimed.SongID}); retry.ID == claimed.ID {
 		t.Error("download after a failed one reused the failed job")
 	}
 
-	for _, bad := range []Job{{Type: "nope", SongID: "s1"}, {Type: JobUpgrade}} {
+	for _, bad := range []Job{{Type: "nope", SongID: "s1"}, {Type: JobDownload}} {
 		if _, err := AddJob(ctx, db, bad); err == nil {
 			t.Errorf("AddJob(%+v) succeeded", bad)
 		}
@@ -95,10 +96,9 @@ func TestNextJob(t *testing.T) {
 	db := openTestDB(t)
 	var ids []string
 	for _, j := range []Job{
-		{Type: JobUpgrade, SongID: "old"},
-		{Type: JobUpgrade, SongID: "new"},
-		{Type: JobUpgrade, SongID: "urgent", Priority: 1},
-		{Type: JobDownload, CatalogID: "c1"},
+		{Type: JobDownload, CatalogID: "old"},
+		{Type: JobDownload, CatalogID: "new"},
+		{Type: JobDownload, CatalogID: "urgent", Priority: 1},
 	} {
 		got, err := AddJob(ctx, db, j)
 		if err != nil {
@@ -107,16 +107,13 @@ func TestNextJob(t *testing.T) {
 		ids = append(ids, got.ID)
 	}
 	for _, want := range []string{ids[2], ids[0], ids[1], ""} {
-		j, ok, err := NextJob(ctx, db, JobUpgrade)
+		j, ok, err := NextJob(ctx, db, JobDownload)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if j.ID != want || ok != (want != "") || ok && j.Status != JobRunning {
 			t.Fatalf("NextJob = %+v, %v; want %q running", j, ok, want)
 		}
-	}
-	if j, ok, err := NextJob(ctx, db, JobDownload); err != nil || !ok || j.ID != ids[3] {
-		t.Errorf("NextJob(download) = %+v, %v, %v; want %s", j, ok, err, ids[3])
 	}
 }
 
@@ -125,7 +122,7 @@ func TestNextJobClaimsOnce(t *testing.T) {
 	db := openTestDB(t)
 	const n = 30
 	for i := range n {
-		if _, err := AddJob(ctx, db, Job{Type: JobUpgrade, SongID: string(rune('A' + i))}); err != nil {
+		if _, err := AddJob(ctx, db, Job{Type: JobDownload, CatalogID: string(rune('A' + i))}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +132,7 @@ func TestNextJobClaimsOnce(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for {
-				j, ok, err := NextJob(ctx, db, JobUpgrade)
+				j, ok, err := NextJob(ctx, db, JobDownload)
 				if err != nil {
 					t.Error(err)
 					return
@@ -169,9 +166,6 @@ func TestJobLifecycle(t *testing.T) {
 	}
 	if j, ok, err := ActiveJob(ctx, db, JobDownload, "", "c1"); err != nil || !ok || j.ID != dl.ID {
 		t.Errorf("ActiveJob(c1) = %+v, %v, %v; want %s", j, ok, err, dl.ID)
-	}
-	if _, ok, err := ActiveJob(ctx, db, JobUpgrade, "", "c1"); err != nil || ok {
-		t.Errorf("ActiveJob(ai_upgrade, c1) = %v, %v; want none", ok, err)
 	}
 	if _, ok, err := ActiveJob(ctx, db, JobDownload, "", ""); err != nil || ok {
 		t.Errorf("ActiveJob with no ids = %v, %v; want none", ok, err)
@@ -226,7 +220,7 @@ func TestListJobs(t *testing.T) {
 	}
 	var ids []string
 	for _, song := range []string{"a", "b", "c"} {
-		j, err := AddJob(ctx, db, Job{Type: JobUpgrade, SongID: song})
+		j, err := AddJob(ctx, db, Job{Type: JobDownload, CatalogID: song})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,20 +240,20 @@ func TestListJobs(t *testing.T) {
 func TestListJobsKeepsActiveAndRetryable(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)
-	failed := addJob(t, db, Job{Type: JobUpgrade, SongID: "old"})
-	claim(t, db, JobUpgrade)
+	failed := addJob(t, db, Job{Type: JobDownload, CatalogID: "old"})
+	claim(t, db)
 	if err := FinishJob(ctx, db, failed.ID, JobFailed, "Broke.", ""); err != nil {
 		t.Fatal(err)
 	}
-	done := addJob(t, db, Job{Type: JobUpgrade, SongID: "done"})
-	claim(t, db, JobUpgrade)
+	done := addJob(t, db, Job{Type: JobDownload, CatalogID: "done"})
+	claim(t, db)
 	if err := FinishJob(ctx, db, done.ID, JobDone, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 5 {
 		addJob(t, db, Job{Type: JobDownload, CatalogID: fmt.Sprint("c", i)})
 	}
-	running := claim(t, db, JobDownload)
+	running := claim(t, db)
 	jobs, err := ListJobs(ctx, db, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -273,12 +267,12 @@ func TestListJobsKeepsActiveAndRetryable(t *testing.T) {
 	}
 }
 
-// claim claims the next job of a type, failing the test when there is none.
-func claim(t *testing.T, db *sql.DB, typ string) Job {
+// claim claims the next download, failing the test when there is none.
+func claim(t *testing.T, db *sql.DB) Job {
 	t.Helper()
-	j, ok, err := NextJob(t.Context(), db, typ)
+	j, ok, err := NextJob(t.Context(), db, JobDownload)
 	if err != nil || !ok {
-		t.Fatalf("NextJob(%s) = %v, %v; want a job", typ, ok, err)
+		t.Fatalf("NextJob = %v, %v; want a job", ok, err)
 	}
 	return j
 }
@@ -310,45 +304,39 @@ func jobByID(t *testing.T, db *sql.DB, id string) Job {
 func TestRequeue(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)
-	queued := addJob(t, db, Job{Type: JobUpgrade, SongID: "s1", AlignOnly: true})
-	if err := Requeue(ctx, db, queued.ID, time.Time{}, "x", false); !errors.Is(err, sql.ErrNoRows) {
+	queued := addJob(t, db, Job{Type: JobDownload, CatalogID: "c1"})
+	if err := Requeue(ctx, db, queued.ID, time.Time{}, "x"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Requeue(queued) = %v, want sql.ErrNoRows", err)
 	}
-	if err := Requeue(ctx, db, "missing", time.Time{}, "x", false); !errors.Is(err, sql.ErrNoRows) {
+	if err := Requeue(ctx, db, "missing", time.Time{}, "x"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Requeue(missing) = %v, want sql.ErrNoRows", err)
 	}
 
 	before := time.Now().UnixNano()
-	j := claim(t, db, JobUpgrade)
+	j := claim(t, db)
 	if j.Attempts != 1 || j.StartedAt < before || j.StartedAt != j.UpdatedAt {
 		t.Errorf("claimed = %+v, want attempt 1 started now", j)
 	}
-	if err := Requeue(ctx, db, j.ID, time.Now().Add(time.Hour), "Waiting for the AI worker.", false); err != nil {
+	if err := Requeue(ctx, db, j.ID, time.Now().Add(time.Hour), "LRCLIB is busy."); err != nil {
 		t.Fatal(err)
 	}
-	if got := jobByID(t, db, j.ID); got.Status != JobQueued || got.Error != "Waiting for the AI worker." || got.NotBefore <= time.Now().UnixNano() || got.Attempts != 1 || got.Stops != 0 || !got.AlignOnly {
-		t.Errorf("after Requeue = %+v, want queued an hour out with the message, still align-only", got)
+	if got := jobByID(t, db, j.ID); got.Status != JobQueued || got.Error != "LRCLIB is busy." || got.NotBefore <= time.Now().UnixNano() || got.Attempts != 1 || got.Stops != 0 {
+		t.Errorf("after Requeue = %+v, want queued an hour out with the message", got)
 	}
-	if _, ok, err := NextJob(ctx, db, JobUpgrade); err != nil || ok {
+	if _, ok, err := NextJob(ctx, db, JobDownload); err != nil || ok {
 		t.Errorf("NextJob while waiting = %v, %v; want none", ok, err)
 	}
 	// A job waiting for later does not hold back one that may run now.
-	other := addJob(t, db, Job{Type: JobUpgrade, SongID: "s2"})
-	if got := claim(t, db, JobUpgrade); got.ID != other.ID {
+	other := addJob(t, db, Job{Type: JobDownload, CatalogID: "c2"})
+	if got := claim(t, db); got.ID != other.ID {
 		t.Errorf("NextJob = %s, want %s past the waiting one", got.ID, other.ID)
 	}
 
 	if _, err := db.ExecContext(ctx, `UPDATE jobs SET not_before = ? WHERE id = ?`, time.Now().Add(-time.Second).UnixNano(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	if again := claim(t, db, JobUpgrade); again.ID != j.ID || again.Attempts != 2 || again.Error != "" {
+	if again := claim(t, db); again.ID != j.ID || again.Attempts != 2 || again.Error != "" {
 		t.Errorf("claim after the wait = %+v, want %s on attempt 2 with the message cleared", again, j.ID)
-	}
-	if err := Requeue(ctx, db, j.ID, time.Time{}, "Killed.", true); err != nil {
-		t.Fatal(err)
-	}
-	if got := jobByID(t, db, j.ID); got.Status != JobQueued || got.Stops != 1 || got.Attempts != 2 {
-		t.Errorf("after a stopped Requeue = %+v, want one stop counted", got)
 	}
 }
 
@@ -359,7 +347,7 @@ func TestRelease(t *testing.T) {
 	if err := Release(ctx, db, j.ID, ""); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("Release(queued) = %v, want sql.ErrNoRows", err)
 	}
-	claim(t, db, JobDownload)
+	claim(t, db)
 	if err := Release(ctx, db, j.ID, "Music folder not connected."); err != nil {
 		t.Fatal(err)
 	}
@@ -374,12 +362,12 @@ func TestRequeueRunningCapsStops(t *testing.T) {
 	j := addJob(t, db, Job{Type: JobDownload, CatalogID: "c1"})
 	// Waits count claims, not crashes: after two, one crash still queues the job again.
 	for range 2 {
-		if err := Requeue(ctx, db, claim(t, db, JobDownload).ID, time.Time{}, "Waiting.", false); err != nil {
+		if err := Requeue(ctx, db, claim(t, db).ID, time.Time{}, "Waiting."); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for crash := 1; crash <= 3; crash++ {
-		claim(t, db, JobDownload)
+		claim(t, db)
 		if err := RequeueRunning(ctx, db); err != nil {
 			t.Fatal(err)
 		}
@@ -399,9 +387,9 @@ func TestRequeueRunningCapsStops(t *testing.T) {
 func TestCancelJob(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)
+	running := addJob(t, db, Job{Type: JobDownload, CatalogID: "c2"})
+	claim(t, db)
 	queued := addJob(t, db, Job{Type: JobDownload, CatalogID: "c1"})
-	running := addJob(t, db, Job{Type: JobUpgrade, SongID: "s1"})
-	claim(t, db, JobUpgrade)
 	for _, id := range []string{queued.ID, running.ID} {
 		j, err := CancelJob(ctx, db, id)
 		if err != nil || j.ID != id || j.Status != JobCancelled {
@@ -417,7 +405,7 @@ func TestCancelJob(t *testing.T) {
 	if _, err := CancelJob(ctx, db, "missing"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("CancelJob(missing) = %v, want sql.ErrNoRows", err)
 	}
-	done := addJob(t, db, Job{Type: JobUpgrade, SongID: "s2"})
+	done := addJob(t, db, Job{Type: JobDownload, CatalogID: "c3"})
 	if err := FinishJob(ctx, db, done.ID, JobDone, "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -433,17 +421,11 @@ func TestCancelJob(t *testing.T) {
 func TestCancelJobs(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)
-	if _, err := db.ExecContext(ctx, `INSERT INTO catalog (id, title, artist, entry, song_id) VALUES
-		('c1', 'T1', 'A', '{}', 's1'), ('c2', 'T2', 'A', '{}', ''), ('c3', 'T3', 'A', '{}', 's3')`); err != nil {
-		t.Fatal(err)
-	}
 	dl1 := addJob(t, db, Job{Type: JobDownload, CatalogID: "c1"})
 	dl2 := addJob(t, db, Job{Type: JobDownload, CatalogID: "c2"})
 	dl3 := addJob(t, db, Job{Type: JobDownload, CatalogID: "c3"})
-	claim(t, db, JobDownload) // dl1 runs
-	up1 := addJob(t, db, Job{Type: JobUpgrade, SongID: "s1"})
-	up3 := addJob(t, db, Job{Type: JobUpgrade, SongID: "s3"})
-	loose := addJob(t, db, Job{Type: JobUpgrade, SongID: "s9"}) // a song no catalog entry links
+	claim(t, db)                                                 // dl1 runs
+	loose := addJob(t, db, Job{Type: JobDownload, SongID: "s9"}) // no catalog entry: only Stop all cancels it
 
 	ids := func(jobs []Job) []string {
 		var out []string
@@ -467,11 +449,11 @@ func TestCancelJobs(t *testing.T) {
 			t.Errorf("CancelJobs(%q) = %q, want %q", catalogIDs, ids(got), want)
 		}
 	}
-	cancel([]string{"c1", "c2"}, dl1.ID, dl2.ID, up1.ID)
+	cancel([]string{"c1", "c2"}, dl1.ID, dl2.ID)
 	cancel([]string{})
-	cancel(nil, dl3.ID, up3.ID, loose.ID)
+	cancel(nil, dl3.ID, loose.ID)
 	cancel(nil)
-	if active, err := HasActiveJobs(ctx, db, JobDownload, JobUpgrade); err != nil || active {
+	if active, err := HasActiveJobs(ctx, db, JobDownload); err != nil || active {
 		t.Errorf("HasActiveJobs after Stop all = %v, %v; want false", active, err)
 	}
 }
@@ -493,34 +475,22 @@ func TestRetryFailed(t *testing.T) {
 		}
 		return j
 	}
-	upgrade := fail(Job{Type: JobUpgrade, SongID: "s1", AlignOnly: true})
 	fail(Job{Type: JobDownload, CatalogID: "c1"}) // superseded by the newer failure below
 	newest := fail(Job{Type: JobDownload, CatalogID: "c1"})
 	fail(Job{Type: JobDownload, CatalogID: "c2"}) // superseded by a newer done job
 	addJob(t, db, Job{Type: JobDownload, CatalogID: "c2"})
-	if err := FinishJob(ctx, db, claim(t, db, JobDownload).ID, JobDone, "", "s2"); err != nil {
+	if err := FinishJob(ctx, db, claim(t, db).ID, JobDone, "", "s2"); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, err := RetryFailed(ctx, db, JobDownload); err != nil || len(got) != 1 || got[0].ID != newest.ID {
-		t.Fatalf("RetryFailed(downloads) = %+v, %v; want only %s", got, err, newest.ID)
+	got, err := RetryFailed(ctx, db, JobDownload)
+	if err != nil || len(got) != 1 || got[0].ID != newest.ID {
+		t.Fatalf("RetryFailed = %+v, %v; want only %s", got, err, newest.ID)
 	}
-	got, err := RetryFailed(ctx, db, JobDownload, JobUpgrade)
-	if err != nil {
-		t.Fatal(err)
+	if j := got[0]; j.Status != JobQueued || j.Attempts != 0 || j.NotBefore != 0 || j.Error != "" {
+		t.Errorf("retried %+v, want queued afresh", j)
 	}
-	var ids []string
-	for _, j := range got {
-		if j.Status != JobQueued || j.Attempts != 0 || j.NotBefore != 0 || j.Error != "" || !j.AlignOnly {
-			t.Errorf("retried %+v, want queued afresh, still align-only", j)
-		}
-		ids = append(ids, j.ID)
-	}
-	slices.Sort(ids)
-	if want := []string{upgrade.ID}; !slices.Equal(ids, want) {
-		t.Errorf("RetryFailed = %q, want %q", ids, want)
-	}
-	if again, err := RetryFailed(ctx, db, JobDownload, JobUpgrade); err != nil || again == nil || len(again) != 0 {
+	if again, err := RetryFailed(ctx, db, JobDownload); err != nil || again == nil || len(again) != 0 {
 		t.Errorf("RetryFailed with none failed = %v, %v; want an empty list", again, err)
 	}
 }
@@ -528,21 +498,18 @@ func TestRetryFailed(t *testing.T) {
 func TestHasActiveJobs(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)
-	if active, err := HasActiveJobs(ctx, db, JobUpgrade); err != nil || active {
+	if active, err := HasActiveJobs(ctx, db, JobDownload); err != nil || active {
 		t.Errorf("HasActiveJobs on an empty queue = %v, %v", active, err)
 	}
-	j := addJob(t, db, Job{Type: JobUpgrade, SongID: "s1"})
-	if active, err := HasActiveJobs(ctx, db, JobDownload, JobUpgrade); err != nil || !active {
+	j := addJob(t, db, Job{Type: JobDownload, CatalogID: "c1"})
+	if active, err := HasActiveJobs(ctx, db, JobDownload); err != nil || !active {
 		t.Errorf("HasActiveJobs with a queued job = %v, %v", active, err)
 	}
-	if active, err := HasActiveJobs(ctx, db, JobDownload); err != nil || active { // e.g. no AI worker runs it
-		t.Errorf("HasActiveJobs(downloads) with a queued upgrade = %v, %v", active, err)
-	}
-	claim(t, db, JobUpgrade)
+	claim(t, db)
 	if err := FinishJob(ctx, db, j.ID, JobDone, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if active, err := HasActiveJobs(ctx, db, JobUpgrade); err != nil || active {
+	if active, err := HasActiveJobs(ctx, db, JobDownload); err != nil || active {
 		t.Errorf("HasActiveJobs after the job ended = %v, %v", active, err)
 	}
 }
@@ -557,7 +524,7 @@ func TestMigration3(t *testing.T) {
 	}
 	for _, stmt := range []string{
 		migrations[0], migrations[1], `PRAGMA user_version = 2`,
-		`INSERT INTO jobs (id, type, status, song_id, created_at, updated_at) VALUES ('ai-1', 'ai_upgrade', 'queued', 's1', 1, 1)`,
+		`INSERT INTO jobs (id, type, status, catalog_id, created_at, updated_at) VALUES ('dl-1', 'offline_download', 'queued', 'c1', 1, 1)`,
 	} {
 		if _, err := old.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
@@ -570,11 +537,40 @@ func TestMigration3(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if j := jobByID(t, db, "ai-1"); j.Status != JobQueued || j.Attempts != 0 || j.NotBefore != 0 || j.StartedAt != 0 || j.Stops != 0 {
+	if j := jobByID(t, db, "dl-1"); j.Status != JobQueued || j.Attempts != 0 || j.NotBefore != 0 || j.StartedAt != 0 || j.Stops != 0 {
 		t.Errorf("migrated job = %+v, want it queued with no attempts", j)
 	}
-	if j := claim(t, db, JobUpgrade); j.ID != "ai-1" || j.Attempts != 1 {
-		t.Errorf("claimed %+v, want ai-1 on attempt 1", j)
+	if j := claim(t, db); j.ID != "dl-1" || j.Attempts != 1 {
+		t.Errorf("claimed %+v, want dl-1 on attempt 1", j)
+	}
+}
+
+// Migration 8 drops the AI upgrades a version 7 queue holds, which the ai-separator CLI took
+// over, and keeps its downloads.
+func TestMigration8(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "encore.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range append(slices.Clone(migrations[:7]), `PRAGMA user_version = 7`,
+		`INSERT INTO jobs (id, type, status, song_id, catalog_id, created_at, updated_at, align_only) VALUES
+			('ai-1', 'ai_upgrade', 'failed', 's1', '', 1, 1, 1), ('dl-1', 'offline_download', 'queued', '', 'c1', 2, 2, 0)`,
+	) {
+		if _, err := old.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = old.Close()
+
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if jobs, err := ListJobs(ctx, db, 10); err != nil || len(jobs) != 1 || jobs[0].ID != "dl-1" {
+		t.Errorf("jobs after migration 8 = %+v, %v; want only dl-1", jobs, err)
 	}
 }
 
@@ -593,7 +589,7 @@ func TestConcurrentWriters(t *testing.T) {
 					t.Errorf("PutSong: %v", err)
 					return
 				}
-				j, err := AddJob(ctx, db, Job{Type: JobUpgrade, SongID: id})
+				j, err := AddJob(ctx, db, Job{Type: JobDownload, CatalogID: id})
 				if err != nil {
 					t.Errorf("AddJob: %v", err)
 					return
@@ -604,7 +600,7 @@ func TestConcurrentWriters(t *testing.T) {
 						return
 					}
 				}
-				if next, ok, err := NextJob(ctx, db, JobUpgrade); err != nil {
+				if next, ok, err := NextJob(ctx, db, JobDownload); err != nil {
 					t.Errorf("NextJob: %v", err)
 					return
 				} else if ok {

@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -93,7 +92,7 @@ func TestLoad(t *testing.T) {
 		('abba-dancing-queen', 'Dancing Queen', 'ABBA', '{"genres":[],"duet":false,"packs":["mine"],"lrclibId":"43"}', 1)`); err != nil {
 		t.Fatal(err)
 	}
-	c := New(db, nil, nil, nil, nil)
+	c := New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +167,7 @@ func TestLoad(t *testing.T) {
 func TestStatus(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	c := New(db, nil, nil, nil, nil)
+	c := New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -218,12 +217,10 @@ func TestStatus(t *testing.T) {
 		lyrics      bool
 	}{
 		{"neil-diamond-sweet-caroline", "s-lib", library.Capabilities{}, nil, true},
-		{"the-beatles-hey-jude", "s-up", library.Capabilities{}, nil, true},
 		{"aretha-franklin-respect", "s-ready", synced, &library.Alignment{Lines: 10, Aligned: 8}, true},
 		{"dolly-parton-jolene", "s-nolyrics", two, nil, false},
 		{"village-people-y-m-c-a", "s-low", synced, &library.Alignment{Lines: 10, Aligned: 7, ShiftMs: -1440}, true},
 		{"bee-gees-stayin-alive", "s-noword", three, nil, true},
-		{"oasis-wonderwall", "s-cancel", library.Capabilities{}, nil, true},
 		{"a-ha-take-on-me", "s-reviewed", synced, &library.Alignment{Lines: 10, Aligned: 2}, true},
 		{"madonna-like-a-prayer", "s-broke", synced, &library.Alignment{Lines: 10, Aligned: 10}, true},
 		{"michael-jackson-billie-jean", "s-shift", synced, &library.Alignment{Lines: 10, Aligned: 6, ShiftMs: 40}, true},
@@ -232,19 +229,12 @@ func TestStatus(t *testing.T) {
 		_, err := db.ExecContext(ctx, `UPDATE catalog SET song_id = ? WHERE id = ?`, s.song, s.entry)
 		must(err)
 	}
-	// The user marked one reviewed (Looks good); the worker could not word-sync another.
+	// The user marked one reviewed (Looks good); the ai-separator CLI could not word-sync another.
 	_, err = db.ExecContext(ctx, `UPDATE songs SET manifest = json_set(manifest, '$.reviewed', json('true')) WHERE id = 's-reviewed'`)
 	must(err)
 	_, err = db.ExecContext(ctx, `UPDATE songs SET manifest = json_set(manifest, '$.warnings',
 		json('["The lead and backing split failed; this song has two stems.", "Word sync failed: the aligner ran out of memory"]')) WHERE id = 's-broke'`)
 	must(err)
-	claim(index.Job{Type: index.JobUpgrade, SongID: "s-lib"}, index.JobFailed, "The AI worker crashed.")
-	claim(index.Job{Type: index.JobUpgrade, SongID: "s-up"}, index.JobQueued, "")
-	cancel(index.Job{Type: index.JobUpgrade, SongID: "s-cancel"})
-	if e := entries(t, c, Query{Q: "hey jude"})["the-beatles-hey-jude"]; e.Status != StatusInLibrary {
-		t.Errorf("queued upgrade without a runner = %q, want %q: nothing runs it", e.Status, StatusInLibrary)
-	}
-	c.AI = ai.NewRunner(db, nil)
 
 	all := entries(t, c, Query{Limit: 500})
 	for id, want := range map[string]string{
@@ -253,13 +243,11 @@ func TestStatus(t *testing.T) {
 		"toto-africa":                  StatusFetching,
 		"journey-dont-stop-believin":   StatusQueued,
 		"gloria-gaynor-i-will-survive": StatusUnavailable + ": No match.",
-		"neil-diamond-sweet-caroline":  StatusInLibrary + ": The AI worker crashed.",
-		"the-beatles-hey-jude":         StatusUpgrading,
+		"neil-diamond-sweet-caroline":  StatusInLibrary,
 		"aretha-franklin-respect":      StatusReady,
 		"dolly-parton-jolene":          StatusReady,
 		"village-people-y-m-c-a":       StatusNeedsReview + ": 7 of 10 lines word-synced; lyrics moved −1.4 s",
 		"bee-gees-stayin-alive":        StatusNeedsReview + ": The lyrics are not word-synced.",
-		"oasis-wonderwall":             StatusInLibrary,
 		"a-ha-take-on-me":              StatusReady,
 		"madonna-like-a-prayer":        StatusNeedsReview + ": Word sync failed: the aligner ran out of memory",
 		"michael-jackson-billie-jean":  StatusNeedsReview + ": 6 of 10 lines word-synced", // a shift under 0.05 s is none
@@ -279,9 +267,8 @@ func TestStatus(t *testing.T) {
 	if e := all["journey-dont-stop-believin"]; e.Job == nil || *e.Job != (EntryJob{Status: index.JobQueued, Ahead: 1}) {
 		t.Errorf("queued entry's job = %+v, want queued behind the running one", e.Job)
 	}
-	// A song waiting for stems can be added already.
-	if e := all["the-beatles-hey-jude"]; e.SongID != "s-up" || e.Job == nil || *e.Job != (EntryJob{Status: index.JobQueued}) {
-		t.Errorf("upgrading entry = %+v, job %+v; want its song and its queued upgrade", e, e.Job)
+	if e := all["neil-diamond-sweet-caroline"]; e.SongID != "s-lib" || e.Job != nil {
+		t.Errorf("in-library entry = %+v, job %+v; want its song and no job", e, e.Job)
 	}
 	if e := all["queen-bohemian-rhapsody"]; e.Job != nil {
 		t.Errorf("entry with a cancelled fetch has job %+v", e.Job)
@@ -323,7 +310,7 @@ func TestFetch(t *testing.T) {
 		// What a yt-dlp that YouTube changed under returns: results without lengths.
 		"Bon Jovi - Livin' on a Prayer": {{ID: "EEEEEEEEEEE", Title: "Livin' on a Prayer", Channel: "Bon Jovi - Topic"}},
 	}}
-	c := New(db, nil, lrclib, func() string { return dir }, nil)
+	c := New(db, nil, lrclib, func() string { return dir })
 	c.online = online
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
@@ -461,7 +448,7 @@ func TestResolve(t *testing.T) {
 		"Neil Diamond - Sweet Caroline":        {{ID: "DDDDDDDDDDD", Title: "Sweet Caroline", Channel: "Neil Diamond - Topic", DurationMs: 204500}},
 		"Lady Gaga & Bradley Cooper - Shallow": {{ID: "FFFFFFFFFFF", Title: "Shallow", Channel: "Lady Gaga - Topic", DurationMs: 216000}},
 	}}
-	c := New(db, nil, nil, func() string { return dir }, nil)
+	c := New(db, nil, nil, func() string { return dir })
 	c.online, c.lrclib = online, &fakeRecords{clusters: map[string][]lyrics.Cluster{
 		"Africa": {
 			{DurationMs: 228000, Votes: 8, Records: []lyrics.Record{record("1", 228000, false)}},
@@ -525,7 +512,7 @@ func TestPickedUpload(t *testing.T) {
 		"DDDDDDDDDDD": {Title: "Dancing Queen (fan upload)", Channel: "Somebody", Duration: 239.5},
 		"EEEEEEEEEEE": {Title: "Dancing Queen live stream", Channel: "Somebody"},
 	}}
-	c := New(db, nil, nil, func() string { return dir }, ai.NewRunner(db, nil))
+	c := New(db, nil, nil, func() string { return dir })
 	c.online, c.lrclib = online, &fakeRecords{clusters: map[string][]lyrics.Cluster{
 		"Africa":        {{DurationMs: 228000, Votes: 3, Records: []lyrics.Record{record("1", 228000)}}},
 		"Dancing Queen": {{DurationMs: 231000, Votes: 3, Records: []lyrics.Record{record("4", 231000)}}, {DurationMs: 240000, Votes: 1, Records: []lyrics.Record{record("5", 240000)}}},
@@ -598,12 +585,6 @@ func TestPickedUpload(t *testing.T) {
 	if trashed, _ := os.ReadDir(filepath.Join(dir, ".encore-trash")); len(trashed) != 1 {
 		t.Errorf("trash holds %v, want the old bundle", trashed)
 	}
-	if up, _, _ := index.LatestJob(ctx, db, index.JobUpgrade, old, ""); up.Status != index.JobCancelled {
-		t.Errorf("old song's upgrade = %+v, want cancelled", up)
-	}
-	if up, ok, _ := index.ActiveJob(ctx, db, index.JobUpgrade, done.SongID, ""); !ok || up.Priority == 0 {
-		t.Errorf("new song's upgrade = %+v, %v; want queued at the front", up, ok)
-	}
 	if got := c.picked(ctx, "toto-africa"); got != "" {
 		t.Errorf("pick after its fetch = %q, want none", got)
 	}
@@ -630,17 +611,12 @@ func TestPickedUpload(t *testing.T) {
 	if j := fetch("abba-dancing-queen"); j.Status != index.JobFailed || j.Error != "The upload you picked has no length: live streams can't be saved." {
 		t.Errorf("a live stream's fetch = %+v, want failed", j)
 	}
-	if up, ok, _ := index.ActiveJob(ctx, db, index.JobUpgrade, rescued.SongID, ""); ok { // its split, which this test runs not
-		if _, err := index.CancelJob(ctx, db, up.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if e := entries(t, c, Query{Q: "dancing queen"})["abba-dancing-queen"]; e.SongID != rescued.SongID || c.picked(ctx, e.ID) != "" ||
 		e.Status != StatusInLibrary || e.Error != "The upload you picked has no length: live streams can't be saved." {
 		t.Errorf("entry = %+v, want its song kept, the pick gone and why it failed", e)
 	}
 	// Removing the song makes the entry new again, not that failed replace.
-	if err := RemoveSong(ctx, db, c.AI, rescued.SongID); err != nil {
+	if err := RemoveSong(ctx, db, rescued.SongID); err != nil {
 		t.Fatal(err)
 	}
 	if e := entries(t, c, Query{Q: "dancing queen"})["abba-dancing-queen"]; e.Status != StatusNew || e.Error != "" {
@@ -694,7 +670,7 @@ func TestPickedUpload(t *testing.T) {
 func TestLink(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	// Not the original recording, or not an online save the AI worker can upgrade: never linked.
+	// Not the original recording, or not an online save the ai-separator CLI can split: never linked.
 	putSaved(t, db, "Africa (Karaoke Version)", "Toto", "AAAAAAAAAAA")
 	putSaved(t, db, "Dancing Queen (Live)", "ABBA", "CCCCCCCCCCC")
 	if err := index.PutSong(ctx, db, index.Song{
@@ -704,7 +680,7 @@ func TestLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := putSaved(t, db, "Sweet Caroline", "Neil Diamond", "DDDDDDDDDDD")
-	c := New(db, nil, nil, nil, nil)
+	c := New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -723,7 +699,7 @@ func TestEnqueue(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	t.Setenv("PATH", t.TempDir()) // no yt-dlp
-	c := New(db, sources.NewYtDlp(t.TempDir()), lyrics.NewLRCLIB("test"), nil, nil)
+	c := New(db, sources.NewYtDlp(t.TempDir()), lyrics.NewLRCLIB("test"), nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -760,17 +736,6 @@ func TestEnqueue(t *testing.T) {
 	if j, err := c.Enqueue(ctx, "toto-africa"); err != nil || j.Status != index.JobDone || j.SongID != africa {
 		t.Errorf("Enqueue(in the library) = %+v, %v; want a done job naming the song", j, err)
 	}
-	upgrade, err := index.AddJob(ctx, db, index.Job{Type: index.JobUpgrade, SongID: africa})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if j, err := c.Enqueue(ctx, "toto-africa"); err != nil || j.Status != index.JobDone {
-		t.Errorf("Enqueue(upgrade queued, no runner) = %+v, %v; want a done job", j, err)
-	}
-	c.AI = ai.NewRunner(db, nil)
-	if j, err := c.Enqueue(ctx, "toto-africa"); err != nil || j.ID != upgrade.ID {
-		t.Errorf("Enqueue(upgrading) = %+v, %v; want the upgrade job", j, err)
-	}
 
 	if _, err := c.EnqueuePack(ctx, "no-such-pack"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("EnqueuePack(unknown) = %v, want ErrNotFound", err)
@@ -793,7 +758,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := New(db, nil, fakeLRCLIB(t, map[string]string{"Africa": `[{"duration":296,"syncedLyrics":"[00:31.62]Paper lanterns drift"}]`}),
-		func() string { return dir }, nil)
+		func() string { return dir })
 	c.online = &fakeOnline{audio: audio, found: map[string][]sources.Candidate{
 		"Toto - Africa": {{ID: "BBBBBBBBBBB", Title: "Africa", Channel: "Toto - Topic", DurationMs: 296000}},
 	}}
@@ -822,7 +787,7 @@ func TestQueueOrder(t *testing.T) {
 	c := New(db, nil, fakeLRCLIB(t, map[string]string{
 		"Someone Like You":     `[{"duration":285,"syncedLyrics":"[00:10.00]Grey gulls over the pier"}]`,
 		"Don't Stop Believin'": `[{"duration":251,"syncedLyrics":"[00:10.00]Lamps along the road"}]`,
-	}), func() string { return dir }, ai.NewRunner(db, nil))
+	}), func() string { return dir })
 	c.online = &fakeOnline{audio: writeAudio(t), found: map[string][]sources.Candidate{
 		"Adele - Someone Like You":       {{ID: "FFFFFFFFFFF", Title: "Someone Like You", Channel: "Adele - Topic", DurationMs: 285000}},
 		"Journey - Don't Stop Believin'": {{ID: "GGGGGGGGGGG", Title: "Don't Stop Believin'", Channel: "Journey - Topic", DurationMs: 251000}},
@@ -860,12 +825,9 @@ func TestQueueOrder(t *testing.T) {
 	}
 	c.fetch(ctx, next, dir)
 	all = entries(t, c, Query{Limit: 500})
-	for id, want := range map[string]EntryJob{
-		"adele-someone-like-you":     {Status: index.JobQueued, Ahead: 0}, // its upgrade inherits its place
-		"journey-dont-stop-believin": {Status: index.JobQueued, Ahead: 1},
-	} {
-		if e := all[id]; e.Status != StatusUpgrading || e.SongID == "" || e.Job == nil || *e.Job != want {
-			t.Errorf("%s = %+v, job %+v; want upgrading with its song, job %+v", id, e, e.Job, want)
+	for _, id := range []string{"adele-someone-like-you", "journey-dont-stop-believin"} {
+		if e := all[id]; e.Status != StatusInLibrary || e.SongID == "" || e.Job != nil {
+			t.Errorf("%s = %+v, job %+v; want in the library with its song, no job", id, e, e.Job)
 		}
 	}
 }
@@ -875,7 +837,7 @@ func TestFetchStops(t *testing.T) {
 	db := openDB(t)
 	dir := t.TempDir()
 	c := New(db, nil, fakeLRCLIB(t, map[string]string{"Africa": `[{"duration":296,"syncedLyrics":"[00:31.62]Paper lanterns drift"}]`}),
-		func() string { return dir }, nil)
+		func() string { return dir })
 	c.online = &fakeOnline{block: true}
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
@@ -975,7 +937,7 @@ func TestRetryAfterOwnCopy(t *testing.T) {
 	dir := t.TempDir()
 	online := &fakeOnline{} // finds nothing
 	c := New(db, nil, fakeLRCLIB(t, map[string]string{"Africa": `[{"duration":296,"syncedLyrics":"[00:31.62]Paper lanterns drift"}]`}),
-		func() string { return dir }, nil)
+		func() string { return dir })
 	c.online = online
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
@@ -1013,7 +975,7 @@ func TestOfflineFolder(t *testing.T) {
 	db := openDB(t)
 	drive := filepath.Join(t.TempDir(), "drive") // unplugged: not there
 	c := New(db, nil, fakeLRCLIB(t, map[string]string{"Africa": `[{"duration":296,"syncedLyrics":"[00:31.62]Paper lanterns drift"}]`}),
-		func() string { return drive }, nil)
+		func() string { return drive })
 	c.online = &fakeOnline{audio: writeAudio(t), found: map[string][]sources.Candidate{
 		"Toto - Africa": {{ID: "BBBBBBBBBBB", Title: "Africa", Channel: "Toto - Topic", DurationMs: 296000}},
 	}}

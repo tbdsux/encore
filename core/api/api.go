@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -35,8 +34,6 @@ type Options struct {
 	// Library returns the music folder, which Save Offline (POST /downloads) saves songs into;
 	// nil, or "", turns saving off.
 	Library func() string
-	// AI runs ai_upgrade jobs with the AI worker (core/ai); nil turns upgrades off.
-	AI *ai.Runner
 	// Catalog is the song catalog (core/catalog); nil serves an empty one.
 	Catalog *catalog.Catalog
 	// TrustedOrigins are origins besides this server's own whose pages may change things here
@@ -50,7 +47,6 @@ type SystemInfo struct {
 	ProtocolVersion int          `json:"protocolVersion"`
 	ServerVersion   string       `json:"serverVersion"`
 	Capabilities    Capabilities `json:"capabilities"`
-	AIWorker        *ai.Status   `json:"aiWorker,omitempty"`
 	YtDlpVersion    string       `json:"ytDlpVersion,omitempty"`
 	MusicFolder     bool         `json:"musicFolder"`
 }
@@ -58,7 +54,6 @@ type SystemInfo struct {
 // Capabilities reports which optional features this server offers.
 type Capabilities struct {
 	YtDlpAvailable        bool `json:"ytDlpAvailable"`
-	AIWorkerOnline        bool `json:"aiWorkerOnline"`
 	LrclibMirrorReady     bool `json:"lrclibMirrorReady"`
 	HostPinEnabled        bool `json:"hostPinEnabled"`
 	GuestDownloadsAllowed bool `json:"guestDownloadsAllowed"`
@@ -69,7 +64,7 @@ func New(opts Options) http.Handler {
 	mux := http.NewServeMux()
 	hub := newHub(opts)
 	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, r *http.Request) {
-		info := systemInfo(r.Context(), opts, opts.AI.Status())
+		info := systemInfo(r.Context(), opts)
 		info.Capabilities.HostPinEnabled = hub.PINEnabled()
 		info.Capabilities.GuestDownloadsAllowed = !hub.PINEnabled() || hub.GuestDownloads()
 		writeJSON(w, http.StatusOK, "application/json", info)
@@ -88,13 +83,12 @@ func New(opts Options) http.Handler {
 	return guard(opts, hub, mux)
 }
 
-// systemInfo reports what this server can do now, with worker as the AI worker's status.
-func systemInfo(ctx context.Context, opts Options, worker ai.Status) SystemInfo {
+// systemInfo reports what this server can do now.
+func systemInfo(ctx context.Context, opts Options) SystemInfo {
 	info := SystemInfo{
 		ProtocolVersion: ProtocolVersion,
 		ServerVersion:   opts.Version,
-		Capabilities:    Capabilities{YtDlpAvailable: opts.Online.Available(), AIWorkerOnline: worker.State == ai.StateReady},
-		AIWorker:        &worker,
+		Capabilities:    Capabilities{YtDlpAvailable: opts.Online.Available()},
 	}
 	if info.Capabilities.YtDlpAvailable {
 		info.YtDlpVersion = opts.Online.Version(ctx)

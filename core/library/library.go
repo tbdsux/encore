@@ -100,8 +100,8 @@ type Capabilities struct {
 	VideoHasBurnedLyrics bool `json:"videoHasBurnedLyrics"`
 }
 
-// Alignment says how many lyric lines the AI worker tried to word-align and how many it kept,
-// and how far it moved the whole record first.
+// Alignment says how many lyric lines the ai-separator CLI tried to word-align and how many it
+// kept, and how far it moved the whole record first.
 type Alignment struct {
 	Lines   int `json:"lines"`
 	Aligned int `json:"aligned"`

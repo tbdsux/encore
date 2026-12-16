@@ -42,7 +42,7 @@ func IsFolderBundle(path string) bool {
 var ErrNotFolderBundle = errors.New("library: the song is not a .ksong folder bundle")
 
 // LineLyrics is a folder bundle's line-timed source lyrics (lyrics.schema.json), kept beside
-// lyrics.json, which the AI worker rewrites word-timed from it.
+// lyrics.json, which the ai-separator CLI rewrites word-timed from it.
 const LineLyrics = "lyrics.line.json"
 
 // OpenAsset opens a file of a bundle by its manifest path, never reaching outside the bundle.
@@ -181,8 +181,8 @@ type NewSong struct {
 	Genres []string
 }
 
-// SaveBundle writes s into dir as the bundle folder <name>.ksong, in the layout the AI worker
-// reads (manifest.json, audio, video.mp4, lyrics.json; workers/ai-separator/README.md), and
+// SaveBundle writes s into dir as the bundle folder <name>.ksong, in the layout the ai-separator
+// CLI reads (manifest.json, audio, video.mp4, lyrics.json; tools/ai-separator/README.md), and
 // returns its path. It writes under a hidden name and renames the folder once complete, so a scan
 // never sees half a bundle; a bundle already at that path is kept as it is.
 func SaveBundle(ctx context.Context, dir, name string, s NewSong) (string, error) {
@@ -203,7 +203,7 @@ func SaveBundle(ctx context.Context, dir, name string, s NewSong) (string, error
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }() // gone already once renamed
-	// Readable like the rest of the music folder, e.g. by the AI worker's own user.
+	// Readable like the rest of the music folder, e.g. by the ai-separator CLI's own user.
 	if err := os.Chmod(tmp, 0o755); err != nil { //nolint:gosec // a music folder, not a secret
 		return "", err
 	}
@@ -245,7 +245,7 @@ func SaveBundle(ctx context.Context, dir, name string, s NewSong) (string, error
 		if err := os.WriteFile(filepath.Join(tmp, "lyrics.json"), b, 0o644); err != nil { //nolint:gosec // as above
 			return "", err
 		}
-		// The AI worker aligns from this copy, so rewriting lyrics.json never loses the source.
+		// The ai-separator CLI aligns from this copy, so rewriting lyrics.json never loses the source.
 		if s.Lyrics.TimingGranularity == "line" {
 			if err := os.WriteFile(filepath.Join(tmp, LineLyrics), b, 0o644); err != nil { //nolint:gosec // as above
 				return "", err
@@ -388,7 +388,7 @@ func UpdateManifest(ctx context.Context, db *sql.DB, songID string, fields map[s
 	return song.Manifest, err
 }
 
-// ReplaceFile replaces a file of a bundle atomically, so the AI worker or a scan never reads half
+// ReplaceFile replaces a file of a bundle atomically, so the ai-separator CLI or a scan never reads half
 // of it.
 func ReplaceFile(path string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".writing-*")

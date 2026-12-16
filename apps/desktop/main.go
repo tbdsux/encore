@@ -23,7 +23,6 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/api"
 	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
@@ -217,7 +216,7 @@ func askToQuit(db *sql.DB, types []string) {
 			defer asking.Store(false)
 			r, err := mygo.Dialog.Message(mygo.MessageOptions{
 				Type:    mygo.MessageWarning,
-				Message: "Quit while Encore is getting and splitting songs?",
+				Message: "Quit while Encore is getting songs?",
 				Detail:  "The songs left in the queue continue the next time you open Encore.",
 				Buttons: []string{"Quit", "Cancel"},
 			})
@@ -272,14 +271,7 @@ func main() {
 	go sources.Sweep(filepath.Join(dataDir, "audio"), 30*24*time.Hour)
 	version := mygo.App.Version()
 	lrclib := lyrics.NewLRCLIB(version)
-	var runner *ai.Runner
-	if command := ai.FindWorker(os.Getenv, dataDir); command != nil {
-		runner = ai.NewRunner(db, command)
-		slog.Info("ai worker", "command", command)
-	} else {
-		slog.Info("ai upgrades off: run `bun run worker:install`")
-	}
-	songCatalog := catalog.New(db, online, lrclib, lib.Folder, runner)
+	songCatalog := catalog.New(db, online, lrclib, lib.Folder)
 	if err := songCatalog.Load(context.Background()); err != nil {
 		slog.Error("catalog load", "err", err)
 	}
@@ -288,13 +280,8 @@ func main() {
 	}
 	jobsCtx, stopJobs := context.WithCancel(context.Background())
 	var jobs sync.WaitGroup
-	// The job types something runs: without a runner, upgrades wait for a run that has one.
-	types := []string{index.JobDownload}
+	types := []string{index.JobDownload} // the job types something runs
 	jobs.Go(func() { songCatalog.Run(jobsCtx) })
-	if runner != nil {
-		types = append(types, index.JobUpgrade)
-		jobs.Go(func() { runner.Run(jobsCtx) })
-	}
 
 	// Built apps load their pages from mygo://localhost/, so this scheme serves the web build and
 	// /api together, as the self-hosted server does over HTTP: the web app's relative /api/v1
@@ -303,7 +290,7 @@ func main() {
 	handler := api.New(api.Options{
 		Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
 		CacheDir: filepath.Join(dataDir, "audio"), Library: lib.Folder,
-		AI: runner, Catalog: songCatalog,
+		Catalog: songCatalog,
 		// This app's pages (mygo's origins on macOS and Linux, and on Windows) open the room
 		// socket on the LAN server below, another origin than theirs.
 		TrustedOrigins: []string{"mygo://localhost", "http://mygo.localhost"},
@@ -368,7 +355,7 @@ func main() {
 		showWindow()
 		jobs.Go(func() {
 			whileJobs(jobsCtx, db, 30*time.Second, types, func() func() {
-				return mygo.Power.KeepAwake("Getting and splitting songs", false)
+				return mygo.Power.KeepAwake("Getting songs", false)
 			}, func() {
 				if len(mygo.Windows()) == 0 { // the window was closed while jobs ran
 					mygo.App.Quit()
@@ -380,7 +367,7 @@ func main() {
 	if lan != nil {
 		_ = lan.Close() // no requests reach the index once it closes
 	}
-	stopJobs() // also stops a running AI worker, which would otherwise outlive the app
+	stopJobs()
 	jobs.Wait()
 	_ = db.Close()
 	if err != nil {

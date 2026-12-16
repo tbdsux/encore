@@ -6,11 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,9 +19,6 @@ import (
 	"github.com/encore-karaoke/encore/core/lyrics"
 )
 
-// noWorker answers the routes that queue AI jobs on a server without the AI worker.
-const noWorker = "Splitting songs into stems needs the AI worker: install it with `bun run worker:install`, then restart Encore."
-
 // lyricsCandidate is an LRCLIB record of a library song (openapi.yaml#/components/schemas/LyricsCandidate).
 type lyricsCandidate struct {
 	LrclibID    string `json:"lrclibId"`
@@ -35,8 +29,8 @@ type lyricsCandidate struct {
 	Current     bool   `json:"current"`
 }
 
-// fixRoutes serves what fixes a song in the app: marking it reviewed, re-syncing its words,
-// replacing its lyrics, and removing it.
+// fixRoutes serves what fixes a song in the app: marking it reviewed, replacing its lyrics, and
+// removing it. Word sync is the ai-separator CLI's (tools/ai-separator).
 func fixRoutes(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("POST /api/v1/songs/{id}/review", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := bundleSong(w, r, opts)
@@ -48,31 +42,6 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-
-	mux.HandleFunc("POST /api/v1/songs/{id}/resync", func(w http.ResponseWriter, r *http.Request) {
-		offset, ok := readOffset(w, r, true)
-		if !ok {
-			return
-		}
-		if opts.AI == nil {
-			problem(w, http.StatusServiceUnavailable, noWorker)
-			return
-		}
-		s, ok := bundleSong(w, r, opts)
-		if !ok || syncing(w, r, opts, s.ID) {
-			return
-		}
-		if err := lineSource(s); err != nil {
-			serverError(w, err)
-			return
-		}
-		job, err := opts.AI.EnqueueResync(r.Context(), s.ID, offset)
-		if err != nil {
-			songError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusAccepted, "application/json", toJobJSON(job))
 	})
 
 	mux.HandleFunc("GET /api/v1/songs/{id}/lyrics/candidates", func(w http.ResponseWriter, r *http.Request) {
@@ -124,12 +93,8 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 			problem(w, http.StatusBadRequest, `Send {"lrclibId": <a lyrics candidate's lrclibId>} or {"lrc": <the text of an .lrc file>}.`)
 			return
 		}
-		if opts.AI == nil {
-			problem(w, http.StatusServiceUnavailable, noWorker)
-			return
-		}
 		s, ok := bundleSong(w, r, opts)
-		if !ok || syncing(w, r, opts, s.ID) {
+		if !ok {
 			return
 		}
 		var m library.Manifest
@@ -170,7 +135,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		// The source word sync aligns from (library.LineLyrics), and what plays until it has.
+		// The source the ai-separator CLI word-syncs from (library.LineLyrics), and what plays until it has.
 		for _, name := range []string{library.LineLyrics, "lyrics.json"} {
 			if err := library.ReplaceFile(filepath.Join(s.Path, name), b); err != nil {
 				serverError(w, err)
@@ -180,8 +145,8 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 		sum := sha256.Sum256(b)
 		asset, _ := json.Marshal(library.Asset{Path: "lyrics.json", MimeType: "application/json", SizeBytes: int64(len(b)), SHA256: hex.EncodeToString(sum[:])})
 		recordJSON, _ := json.Marshal(record) // both marshal: plain structs
-		// Only the fields the lyrics change, in the file as it is now: a job that ended during the
-		// LRCLIB call has merged its stems since the index was read.
+		// Only the fields the lyrics change, in the file as it is now: the ai-separator CLI may have
+		// written its stems since the index was read.
 		if err := library.EditManifest(s.Path, func(m map[string]json.RawMessage) error {
 			delete(m, "alignment")
 			delete(m, "reviewed")
@@ -203,12 +168,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		job, err := opts.AI.EnqueueResync(r.Context(), s.ID, nil)
-		if err != nil {
-			songError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusAccepted, "application/json", toJobJSON(job))
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	mux.HandleFunc("DELETE /api/v1/songs/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +182,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 				return
 			}
 		}
-		if err := catalog.RemoveSong(r.Context(), opts.Songs, opts.AI, s.ID); err != nil {
+		if err := catalog.RemoveSong(r.Context(), opts.Songs, s.ID); err != nil {
 			songError(w, err)
 			return
 		}
@@ -239,44 +199,6 @@ func bundleSong(w http.ResponseWriter, r *http.Request, opts Options) (index.Son
 		return s, false
 	}
 	return s, ok
-}
-
-// syncing answers 409 when the song's AI job is running: its worker has read, or is about to
-// read, the lyrics and nudge it aligns, and what it writes at the end would undo a change made
-// now. When it answers true it has written the error.
-func syncing(w http.ResponseWriter, r *http.Request, opts Options, songID string) bool {
-	j, ok, err := index.ActiveJob(r.Context(), opts.Songs, index.JobUpgrade, songID, "")
-	switch {
-	case err != nil:
-		serverError(w, err)
-	case ok && j.Status == index.JobRunning:
-		problem(w, http.StatusConflict, "This song is being split or synced right now: try again once that ends.")
-	default:
-		return false
-	}
-	return true
-}
-
-// lineSource gives a word-timed song without source lyrics (LRCLIB's own word timing) one, its
-// lines' stamps and text, so a re-sync aligns it even when its job has to split it first.
-func lineSource(s index.Song) error {
-	path := filepath.Join(s.Path, library.LineLyrics)
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		return err // nil: it has one
-	}
-	var doc lyrics.Lyrics
-	var src *lyrics.Lyrics // none for plain lyrics, which have nothing to align from; the worker copies line-timed ones
-	if json.Unmarshal([]byte(s.Lyrics), &doc) == nil && doc.TimingGranularity == "word" {
-		src = lineTimed(&doc)
-	}
-	if src == nil {
-		return nil
-	}
-	b, err := json.Marshal(src)
-	if err != nil {
-		return err
-	}
-	return library.ReplaceFile(path, b)
 }
 
 // editObject changes a top-level object field of a manifest in place; missing or null is empty.
@@ -308,19 +230,15 @@ func songError(w http.ResponseWriter, err error) {
 	}
 }
 
-// readOffset reads a {"lyricOffsetMs"} body (openapi.yaml#/components/schemas/LyricOffsetUpdate);
-// with optional, no body at all reads as nil. When it answers false it has written the error.
-func readOffset(w http.ResponseWriter, r *http.Request, optional bool) (*int64, bool) {
+// readOffset reads a {"lyricOffsetMs"} body (openapi.yaml#/components/schemas/LyricOffsetUpdate).
+// When it answers false it has written the error.
+func readOffset(w http.ResponseWriter, r *http.Request) (*int64, bool) {
 	var body struct {
 		LyricOffsetMs *int64 `json:"lyricOffsetMs"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	dec.DisallowUnknownFields()
-	err := dec.Decode(&body)
-	if optional && errors.Is(err, io.EOF) {
-		return nil, true
-	}
-	if err != nil || body.LyricOffsetMs == nil {
+	if err := dec.Decode(&body); err != nil || body.LyricOffsetMs == nil {
 		problem(w, http.StatusBadRequest, "Send {\"lyricOffsetMs\": <integer>}.")
 		return nil, false
 	}
@@ -331,9 +249,9 @@ func readOffset(w http.ResponseWriter, r *http.Request, optional bool) (*int64, 
 	return body.LyricOffsetMs, true
 }
 
-// lineTimed returns lyrics as a line-timed source for word sync: each line's window and text,
-// renumbered, without tokens. It returns nil for no lyrics, or when a line has no window or breaks
-// lyrics.schema.json.
+// lineTimed returns lyrics as a line-timed source for word sync (the ai-separator CLI): each
+// line's window and text, renumbered, without tokens. It returns nil for no lyrics, or when a line
+// has no window or breaks lyrics.schema.json.
 func lineTimed(doc *lyrics.Lyrics) *lyrics.Lyrics {
 	if doc == nil || len(doc.Lines) == 0 {
 		return nil

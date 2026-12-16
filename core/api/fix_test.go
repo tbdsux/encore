@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
@@ -92,8 +90,7 @@ func TestFixRoutes(t *testing.T) {
 	t.Cleanup(lrclib.Close)
 	lyricsClient := &lyrics.LRCLIB{BaseURL: lrclib.URL, Client: lrclib.Client()}
 	down := &lyrics.LRCLIB{BaseURL: "http://127.0.0.1:1", Client: http.DefaultClient}
-	h := New(Options{Songs: db, Lyrics: lyricsClient, AI: ai.NewRunner(db, nil)})
-	noWorker := New(Options{Songs: db, Lyrics: lyricsClient})
+	h := New(Options{Songs: db, Lyrics: lyricsClient})
 	songPath := "/api/v1/songs/" + id
 
 	t.Run("review", func(t *testing.T) {
@@ -153,15 +150,10 @@ func TestFixRoutes(t *testing.T) {
 				t.Errorf("PUT %s = %d, want %d", path, rec.Code, want)
 			}
 		}
-		if rec := send(t, noWorker, http.MethodPut, songPath+"/lyrics", `{"lrclibId":"4243"}`); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("PUT without the AI worker = %d, want 503", rec.Code)
-		}
 
 		// Another record: its LRC becomes the line-timed source, not its word document (one line here).
-		var job Job
-		if rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrclibId":"4243"}`); rec.Code != http.StatusAccepted ||
-			json.Unmarshal(rec.Body.Bytes(), &job) != nil || job.Type != index.JobUpgrade || job.Status != index.JobQueued || job.SongID != id {
-			t.Fatalf("PUT a record = %d %s, want 202 with a queued ai_upgrade", rec.Code, rec.Body)
+		if rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrclibId":"4243"}`); rec.Code != http.StatusNoContent {
+			t.Fatalf("PUT a record = %d %s, want 204", rec.Code, rec.Body)
 		}
 		source, err := os.ReadFile(filepath.Join(bundle, library.LineLyrics)) //nolint:gosec // a test bundle
 		if err != nil {
@@ -180,7 +172,7 @@ func TestFixRoutes(t *testing.T) {
 			t.Errorf("manifest = %+v, want the record named, reviewed cleared and the lyrics asset updated", m)
 		}
 
-		// A job that merges its stems while LRCLIB answers keeps them: only the lyrics fields change.
+		// Stems the ai-separator CLI writes while LRCLIB answers stay: only the lyrics fields change.
 		beforeRecord = func() {
 			_ = library.EditManifest(bundle, func(m map[string]json.RawMessage) error {
 				m["assets"] = json.RawMessage(strings.Replace(string(m["assets"]), "{", `{"instrumental":{"path":"stems/instrumental.opus","mimeType":"audio/ogg","sizeBytes":1,"sha256":"x"},`, 1))
@@ -190,13 +182,13 @@ func TestFixRoutes(t *testing.T) {
 		}
 		rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrclibId":"4242"}`)
 		beforeRecord = nil
-		if m := readManifest(t, bundle); rec.Code != http.StatusAccepted || m.Assets["instrumental"].Path == "" || !m.Capabilities.HasThreeStems ||
+		if m := readManifest(t, bundle); rec.Code != http.StatusNoContent || m.Assets["instrumental"].Path == "" || !m.Capabilities.HasThreeStems ||
 			m.Source.Lyrics == nil || m.Source.Lyrics.ID != "4242" {
-			t.Errorf("PUT while a job merged = %d, manifest %+v; want its stems kept and the record named", rec.Code, m)
+			t.Errorf("PUT while the CLI wrote stems = %d, manifest %+v; want its stems kept and the record named", rec.Code, m)
 		}
 
 		// The user's own .lrc names no record.
-		if rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrc":"[00:02.00]blue kites\n[00:04.00]at noon"}`); rec.Code != http.StatusAccepted {
+		if rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrc":"[00:02.00]blue kites\n[00:04.00]at noon"}`); rec.Code != http.StatusNoContent {
 			t.Fatalf("PUT an .lrc = %d %s", rec.Code, rec.Body)
 		}
 		if m := readManifest(t, bundle); m.Source.Lyrics != nil || m.Source.Reference != sources.WatchURL("AAAAAAAAAAA") {
@@ -207,82 +199,21 @@ func TestFixRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("resync", func(t *testing.T) {
-		for body, want := range map[string]int{
-			`{"lyricOffsetMs":1.5}`:   http.StatusBadRequest,
-			`{}`:                      http.StatusBadRequest,
-			`{"lyricOffsetMs":61000}`: http.StatusBadRequest,
-			`{"x":1}`:                 http.StatusBadRequest,
-		} {
-			if rec := send(t, h, http.MethodPost, songPath+"/resync", body); rec.Code != want {
-				t.Errorf("POST resync %s = %d, want %d", body, rec.Code, want)
-			}
-		}
-		for path, want := range map[string]int{"/api/v1/songs/nope/resync": http.StatusNotFound, "/api/v1/songs/loose/resync": http.StatusConflict} {
-			if rec := send(t, h, http.MethodPost, path, ""); rec.Code != want {
-				t.Errorf("POST %s = %d, want %d", path, rec.Code, want)
-			}
-		}
-		if rec := send(t, noWorker, http.MethodPost, songPath+"/resync", ""); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("POST resync without the AI worker = %d, want 503", rec.Code)
-		}
-		// LRCLIB's own word timing, saved without a line source: its line stamps become one.
-		const word = `{"formatVersion":1,"timingGranularity":"word","lines":[{"id":"l1","startMs":2000,"endMs":3500,"singer":"A","lane":0,` +
-			`"text":"blue kites","timing":"word","tokens":[{"text":"blue ","startMs":2000,"endMs":2600},{"text":"kites","startMs":2600,"endMs":3500}]}]}`
-		if err := errors.Join(os.Remove(filepath.Join(bundle, library.LineLyrics)), os.WriteFile(filepath.Join(bundle, "lyrics.json"), []byte(word), 0o600)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := library.IndexBundle(t.Context(), db, bundle); err != nil {
-			t.Fatal(err)
-		}
-		var job Job
-		if rec := send(t, h, http.MethodPost, songPath+"/resync", ""); rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &job) != nil ||
-			job.Type != index.JobUpgrade || job.SongID != id {
-			t.Errorf("POST resync = %d %s, want 202 with its ai_upgrade", rec.Code, rec.Body)
-		}
-		if b, err := os.ReadFile(filepath.Join(bundle, library.LineLyrics)); err != nil || //nolint:gosec // a test bundle
-			string(b) != `{"formatVersion":1,"timingGranularity":"line","lines":[{"id":"l1","startMs":2000,"endMs":3500,"singer":"A","lane":0,"text":"blue kites"}]}` {
-			t.Errorf("line source = %s, %v; want the word document's lines, line-timed", b, err)
-		}
-		if rec := send(t, h, http.MethodPost, songPath+"/resync", `{"lyricOffsetMs":-1500}`); rec.Code != http.StatusAccepted {
-			t.Errorf("POST resync with a nudge = %d %s", rec.Code, rec.Body)
-		}
-		if m := readManifest(t, bundle); m.LyricOffsetMs != -1500 {
-			t.Errorf("bundle nudge = %d, want -1500", m.LyricOffsetMs)
-		}
-		// A nudge saved on its own reaches the bundle too, so it outlives the index.
+	t.Run("offset", func(t *testing.T) {
+		// A nudge reaches the bundle too, so it outlives the index and the ai-separator CLI reads it.
 		if rec := send(t, h, http.MethodPatch, songPath+"/offset", `{"lyricOffsetMs":250}`); rec.Code != http.StatusOK || readManifest(t, bundle).LyricOffsetMs != 250 {
 			t.Errorf("PATCH offset = %d %s, want it in the bundle", rec.Code, rec.Body)
-		}
-
-		// While its job runs, the worker has read what it aligns: a change now would be undone.
-		if running, ok, err := index.NextJob(t.Context(), db, index.JobUpgrade); !ok || err != nil || running.SongID != id {
-			t.Fatalf("NextJob = %+v, %v, %v", running, ok, err)
-		}
-		source, _ := os.ReadFile(filepath.Join(bundle, library.LineLyrics)) //nolint:gosec // a test bundle
-		for method, body := range map[string]string{http.MethodPost: `{"lyricOffsetMs":-300}`, http.MethodPut: `{"lrc":"[00:03.00]red sails"}`} {
-			path := map[string]string{http.MethodPost: "/resync", http.MethodPut: "/lyrics"}[method]
-			if rec := send(t, h, method, songPath+path, body); rec.Code != http.StatusConflict {
-				t.Errorf("%s %s while its job runs = %d %s, want 409", method, path, rec.Code, rec.Body)
-			}
-		}
-		if after, _ := os.ReadFile(filepath.Join(bundle, library.LineLyrics)); string(after) != string(source) || readManifest(t, bundle).LyricOffsetMs != 250 { //nolint:gosec // a test bundle
-			t.Errorf("a refused change changed the song: %s, nudge %d", after, readManifest(t, bundle).LyricOffsetMs)
 		}
 	})
 
 	t.Run("delete", func(t *testing.T) {
 		ctx := t.Context()
-		c := catalog.New(db, nil, nil, nil, nil)
+		c := catalog.New(db, nil, nil, nil)
 		if err := c.Load(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.ExecContext(ctx, `UPDATE catalog SET song_id = ? WHERE id = 'queen-bohemian-rhapsody'`, id); err != nil {
 			t.Fatal(err)
-		}
-		upgrade, ok, err := index.ActiveJob(ctx, db, index.JobUpgrade, id, "")
-		if err != nil || !ok {
-			t.Fatalf("no upgrade to cancel: %v", err)
 		}
 		// An upload picked to replace it, still to fetch: its download would bring the song back.
 		if _, err := db.ExecContext(ctx, `UPDATE catalog SET entry = json_set(entry, '$.videoId', 'CCCCCCCCCCC') WHERE id = 'queen-bohemian-rhapsody'`); err != nil {
@@ -292,7 +223,7 @@ func TestFixRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := New(Options{Songs: db, Lyrics: lyricsClient, AI: ai.NewRunner(db, nil), Catalog: c})
+		h := New(Options{Songs: db, Lyrics: lyricsClient, Catalog: c})
 		for path, want := range map[string]int{"/api/v1/songs/nope": http.StatusNotFound, "/api/v1/songs/loose": http.StatusConflict} {
 			if rec := send(t, h, http.MethodDelete, path, ""); rec.Code != want {
 				t.Errorf("DELETE %s = %d, want %d", path, rec.Code, want)
@@ -310,8 +241,8 @@ func TestFixRoutes(t *testing.T) {
 		if rec := get(t, h, songPath); rec.Code != http.StatusNotFound {
 			t.Errorf("GET a removed song = %d, want 404", rec.Code)
 		}
-		if statuses := jobStatuses(t, db); statuses[upgrade.ID] != index.JobCancelled || statuses[repick.ID] != index.JobCancelled {
-			t.Errorf("its upgrade = %s, the re-pick = %s; want both cancelled", statuses[upgrade.ID], statuses[repick.ID])
+		if statuses := jobStatuses(t, db); statuses[repick.ID] != index.JobCancelled {
+			t.Errorf("the re-pick = %s, want cancelled", statuses[repick.ID])
 		}
 		if found, err := c.Search(ctx, catalog.Query{Q: "bohemian"}); err != nil || len(found) != 1 || found[0].SongID != "" || found[0].Status != catalog.StatusNew {
 			t.Errorf("catalog entry = %+v, %v; want unlinked, to Get again", found, err)

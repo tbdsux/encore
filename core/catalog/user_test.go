@@ -23,7 +23,7 @@ func TestUser(t *testing.T) {
 		Synced: "[00:10.00]Tin roofs hum", Language: "EN", Lines: 1,
 	}
 	africa := lyrics.Record{ID: "7", TrackName: "Africa", ArtistName: "Toto", DurationMs: 296000, Synced: "[00:31.62]Paper lanterns drift", Words: &lyrics.Lyrics{}}
-	c := New(db, nil, nil, func() string { return "" }, nil)
+	c := New(db, nil, nil, func() string { return "" })
 	c.online = &fakeOnline{audio: writeAudio(t), found: map[string][]sources.Candidate{
 		"Invented Band - Paper Moons": {{ID: "HHHHHHHHHHH", Title: "Paper Moons", Channel: "Invented Band - Topic", DurationMs: 200300}},
 	}}
@@ -144,7 +144,7 @@ func TestUser(t *testing.T) {
 func TestUserPacks(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	c := New(db, nil, nil, t.TempDir, nil)
+	c := New(db, nil, nil, t.TempDir)
 	c.online, c.lrclib = &fakeOnline{}, &fakeRecords{}
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestUserPacks(t *testing.T) {
 
 func TestRenamePack(t *testing.T) {
 	ctx := t.Context()
-	c := New(openDB(t), nil, nil, nil, nil)
+	c := New(openDB(t), nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestRenamePack(t *testing.T) {
 func TestRemoveFromMine(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	c := New(db, nil, nil, nil, nil)
+	c := New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestRemoveFromMine(t *testing.T) {
 func TestImportExport(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	c := New(db, nil, nil, nil, nil)
+	c := New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}

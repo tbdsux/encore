@@ -35,7 +35,7 @@ type Cluster struct {
 const clusterGapMs = 2000
 
 // wordGapMs is how far an upload's length may be from a word-timed record's for its word timing
-// to be kept: the AI worker keeps word documents as they are, without aligning them.
+// to be kept: the ai-separator CLI keeps word documents as they are, without aligning them.
 const wordGapMs = 1000
 
 // consensusLines is how many first line stamps the timing consensus compares.
@@ -266,7 +266,7 @@ func ParseLyricsfile(doc string, durationMs int64) (*Lyrics, string, error) {
 		}
 		words := slices.DeleteFunc(l.Words, func(w lyricsfileWord) bool { return strings.TrimSpace(w.Text) == "" })
 		// A word runs from where it starts in the line to where the next one does, so tokens keep
-		// their trailing space and punctuation, as the AI worker's do, and join back into the line.
+		// their trailing space and punctuation, as the ai-separator CLI's do, and join back into the line.
 		cuts, at := []int{}, 0
 		for _, w := range words {
 			word := strings.TrimSpace(w.Text)

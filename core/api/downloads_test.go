@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -87,80 +86,6 @@ func TestDownloadsChecksTheRequest(t *testing.T) {
 	New(Options{Songs: db, Online: &sources.YtDlp{}}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/downloads", strings.NewReader(`{"url":"https://youtu.be/FTQbiNvZqaY"}`)))
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "music folder") {
 		t.Errorf("POST without a music folder = %d %s, want 503", rec.Code, rec.Body)
-	}
-}
-
-func TestSaveOfflineQueuesAnUpgrade(t *testing.T) {
-	ctx := t.Context()
-	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	fakeYtDlp(t)
-	lib := t.TempDir()
-	h := New(Options{Songs: db, Online: sources.NewYtDlp(t.TempDir()), Library: func() string { return lib }, AI: ai.NewRunner(db, []string{"ai-separator"})})
-	// save posts body and returns the song and its queued ai_upgrade jobs.
-	save := func(body string) (string, int) {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/downloads", strings.NewReader(body)))
-		var saved Job
-		if err := json.Unmarshal(rec.Body.Bytes(), &saved); rec.Code != http.StatusAccepted && rec.Code != http.StatusOK || err != nil || saved.SongID == "" {
-			t.Fatalf("POST %s = %d %s", body, rec.Code, rec.Body)
-		}
-		jobs, err := index.ListJobs(ctx, db, 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		upgrades := 0
-		for _, j := range jobs {
-			if j.Type == index.JobUpgrade && j.SongID == saved.SongID && j.Status == index.JobQueued {
-				upgrades++
-			}
-		}
-		return saved.SongID, upgrades
-	}
-	const song, video = `{"url":"https://youtu.be/FTQbiNvZqaY"}`, `{"url":"https://youtu.be/-2Uu0J4aYyE","karaokeVideo":true}`
-	songID, upgrades := save(song)
-	if upgrades != 1 {
-		t.Errorf("POST %s queued %d ai_upgrade jobs, want 1", song, upgrades)
-	}
-	if _, upgrades := save(video); upgrades != 0 { // a video shows its own lyrics
-		t.Errorf("POST %s queued %d ai_upgrade jobs, want 0", video, upgrades)
-	}
-	if _, upgrades := save(`{"url":"https://youtu.be/-2Uu0J4aYyE"}`); upgrades != 0 { // the video saved before stays
-		t.Errorf("saving a karaoke video again without it queued %d ai_upgrade jobs, want 0", upgrades)
-	}
-
-	// The upgrade runs and splits the song; saving it again keeps its bundle and queues nothing.
-	if job, ok, err := index.NextJob(ctx, db, index.JobUpgrade); err != nil || !ok {
-		t.Fatalf("NextJob = %v, %v", ok, err)
-	} else if err := index.FinishJob(ctx, db, job.ID, index.JobDone, "", ""); err != nil {
-		t.Fatal(err)
-	}
-	s, err := index.GetSong(ctx, db, songID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest := filepath.Join(s.Path, "manifest.json")
-	b, err := os.ReadFile(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m library.Manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	m.Capabilities.HasThreeStems = true
-	if b, err = json.Marshal(m); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifest, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if again, upgrades := save(song); again != songID || upgrades != 0 {
-		t.Errorf("saving a split song again = %s with %d queued ai_upgrade jobs, want %s with none", again, upgrades, songID)
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/sources"
 )
@@ -43,7 +42,7 @@ func TestSystemInfo(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	caps, _ := body["capabilities"].(map[string]any)
-	for _, key := range []string{"ytDlpAvailable", "aiWorkerOnline", "lrclibMirrorReady", "hostPinEnabled"} {
+	for _, key := range []string{"ytDlpAvailable", "lrclibMirrorReady", "hostPinEnabled"} {
 		if caps[key] != false {
 			t.Errorf("capabilities.%s = %v, want false", key, caps[key])
 		}
@@ -51,28 +50,25 @@ func TestSystemInfo(t *testing.T) {
 	if caps["guestDownloadsAllowed"] != true { // with the host PIN off, anyone may save
 		t.Errorf("capabilities.guestDownloadsAllowed = %v, want true", caps["guestDownloadsAllowed"])
 	}
-	if worker, _ := body["aiWorker"].(map[string]any); worker["state"] != ai.StateOff || body["musicFolder"] != false || body["ytDlpVersion"] != nil {
-		t.Errorf("without tools: aiWorker %v, musicFolder %v, ytDlpVersion %v", body["aiWorker"], body["musicFolder"], body["ytDlpVersion"])
+	if body["musicFolder"] != false || body["ytDlpVersion"] != nil {
+		t.Errorf("without tools: musicFolder %v, ytDlpVersion %v", body["musicFolder"], body["ytDlpVersion"])
 	}
 }
 
 func TestSystemInfoWithTools(t *testing.T) {
 	fakeYtDlp(t)
 	online := sources.NewYtDlp(t.TempDir())
-	runner := ai.NewRunner(nil, []string{"ai-separator"})
-	rec := get(t, New(Options{Online: online, Songs: testDB(t), Library: t.TempDir, AI: runner}), "/api/v1/system/info")
+	rec := get(t, New(Options{Online: online, Songs: testDB(t), Library: t.TempDir}), "/api/v1/system/info")
 	var info SystemInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
 		t.Fatal(err)
 	}
-	worker := runner.Status()
-	if !info.Capabilities.YtDlpAvailable || info.YtDlpVersion != "2026.11.01" || !info.MusicFolder ||
-		info.AIWorker == nil || *info.AIWorker != worker || info.Capabilities.AIWorkerOnline != (worker.State == ai.StateReady) {
-		t.Errorf("system info = %+v, worker %+v", info, info.AIWorker)
+	if !info.Capabilities.YtDlpAvailable || info.YtDlpVersion != "2026.11.01" || !info.MusicFolder {
+		t.Errorf("system info = %+v", info)
 	}
 }
 
-func TestSystemInfoWorkerAndFolder(t *testing.T) {
+func TestSystemInfoFolder(t *testing.T) {
 	db := testDB(t)
 	file := filepath.Join(t.TempDir(), "song.mp3")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -83,24 +79,19 @@ func TestSystemInfoWorkerAndFolder(t *testing.T) {
 	if err := index.PutSong(t.Context(), db, index.Song{ID: "01JF8Z5Q4N2V7XK3M9T6R8W0YD", Path: filepath.Join(unmounted, "Song.mp3"), Title: "Song", Manifest: []byte("{}")}); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		worker         ai.Status
-		dir            string
-		online, folder bool
-	}{
-		{ai.Status{State: ai.StateChecking}, "", false, false},
-		{ai.Status{State: ai.StateBroken, Error: "The worker could not start."}, file, false, false},
-		{ai.Status{State: ai.StateBroken}, filepath.Join(t.TempDir(), "unplugged"), false, false},
-		{ai.Status{State: ai.StateBroken}, unmounted, false, false},
-		{ai.Status{State: ai.StateReady, Device: "mps", ModelsMissing: true}, t.TempDir(), true, true},
-		{ai.Status{State: ai.StateReady}, filepath.Dir(file), true, true},
+	for dir, want := range map[string]bool{
+		"":                                      false,
+		file:                                    false,
+		filepath.Join(t.TempDir(), "unplugged"): false,
+		unmounted:                               false,
+		t.TempDir():                             true,
+		filepath.Dir(file):                      true,
 	} {
-		info := systemInfo(t.Context(), Options{Songs: db, Library: func() string { return tc.dir }}, tc.worker)
-		if *info.AIWorker != tc.worker || info.Capabilities.AIWorkerOnline != tc.online || info.MusicFolder != tc.folder {
-			t.Errorf("systemInfo(%+v, %q) = %+v, worker %+v", tc.worker, tc.dir, info, info.AIWorker)
+		if info := systemInfo(t.Context(), Options{Songs: db, Library: func() string { return dir }}); info.MusicFolder != want {
+			t.Errorf("systemInfo(%q).MusicFolder = %v, want %v", dir, info.MusicFolder, want)
 		}
 	}
-	if info := systemInfo(t.Context(), Options{Library: t.TempDir}, ai.Status{}); info.MusicFolder {
+	if info := systemInfo(t.Context(), Options{Library: t.TempDir}); info.MusicFolder {
 		t.Error("a music folder without a library index can't be saved into")
 	}
 }

@@ -87,6 +87,9 @@ var migrations = []string{
 		key   TEXT PRIMARY KEY,
 		value TEXT NOT NULL
 	);`,
+	// 8: stems and word sync left the app for the ai-separator CLI (tools/ai-separator).
+	`DELETE FROM jobs WHERE type = 'ai_upgrade';
+	ALTER TABLE jobs DROP COLUMN align_only;`,
 }
 
 // Open opens the SQLite database at path, creating the file and its tables if they do not exist

@@ -8,17 +8,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"time"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/index"
 )
 
 func toJobJSON(j index.Job) Job {
 	job := Job{
 		ID: j.ID, Type: j.Type, Status: j.Status, SongID: j.SongID, CatalogID: j.CatalogID, Error: j.Error,
-		CreatedAt: unixTime(j.CreatedAt), StartedAt: unixTime(j.StartedAt), Attempts: j.Attempts, Resync: j.AlignOnly,
+		CreatedAt: unixTime(j.CreatedAt), StartedAt: unixTime(j.StartedAt), Attempts: j.Attempts,
 	}
 	if j.Status == index.JobDone || j.Status == index.JobFailed || j.Status == index.JobCancelled {
 		job.FinishedAt = unixTime(j.UpdatedAt)
@@ -47,17 +45,7 @@ func toJobList(jobs []index.Job) jobList {
 	return list
 }
 
-// jobTypes are the job types this server runs: without the AI worker, ai_upgrade jobs wait for a
-// run that has it, so they are neither shown nor retried.
-func jobTypes(opts Options) []string {
-	if opts.AI == nil {
-		return []string{index.JobDownload}
-	}
-	return []string{index.JobDownload, index.JobUpgrade}
-}
-
-// jobRoutes serves the persisted download and AI job queue: GET /jobs, cancelling and retrying
-// jobs, and upgrade-now.
+// jobRoutes serves the persisted download queue: GET /jobs, cancelling and retrying jobs.
 func jobRoutes(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("GET /api/v1/jobs", func(w http.ResponseWriter, r *http.Request) {
 		var jobs []index.Job
@@ -67,7 +55,6 @@ func jobRoutes(mux *http.ServeMux, opts Options) {
 				serverError(w, err)
 				return
 			}
-			jobs = slices.DeleteFunc(jobs, func(j index.Job) bool { return !slices.Contains(jobTypes(opts), j.Type) })
 		}
 		writeJSON(w, http.StatusOK, "application/json", toJobList(jobs))
 	})
@@ -126,50 +113,26 @@ func jobRoutes(mux *http.ServeMux, opts Options) {
 		var jobs []index.Job
 		if opts.Songs != nil {
 			var err error
-			if jobs, err = index.RetryFailed(r.Context(), opts.Songs, jobTypes(opts)...); err != nil {
+			if jobs, err = index.RetryFailed(r.Context(), opts.Songs, index.JobDownload); err != nil {
 				serverError(w, err)
 				return
 			}
 		}
-		opts.AI.Wake() // nil-safe
 		if opts.Catalog != nil {
 			opts.Catalog.Wake()
 		}
 		writeJSON(w, http.StatusOK, "application/json", toJobList(jobs))
 	})
-
-	mux.HandleFunc("POST /api/v1/jobs/ai/{id}/upgrade-now", func(w http.ResponseWriter, r *http.Request) {
-		if opts.AI == nil {
-			problem(w, http.StatusServiceUnavailable, noWorker)
-			return
-		}
-		s, ok := song(w, r, opts)
-		if !ok {
-			return
-		}
-		if !ai.Upgradable(s.Path) {
-			problem(w, http.StatusConflict, "Only .ksong folder bundles can be upgraded.")
-			return
-		}
-		job, err := opts.AI.Enqueue(r.Context(), s.ID, true)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusAccepted, "application/json", toJobJSON(job))
-	})
 }
 
-// stopJob stops a cancelled job's work in case its loop is running it: the index only marks it. A
-// cancelled download's picked upload goes too, so no later Get fetches it.
+// stopJob stops a cancelled download in case the catalog's loop is running it: the index only
+// marks it. Its picked upload goes too, so no later Get fetches it.
 func stopJob(ctx context.Context, opts Options, j index.Job) {
-	switch {
-	case j.Type == index.JobUpgrade && opts.AI != nil:
-		opts.AI.Cancel(j.ID)
-	case j.Type == index.JobDownload && opts.Catalog != nil:
-		opts.Catalog.Cancel(j.ID)
-		if err := opts.Catalog.Unpick(ctx, j.CatalogID); err != nil {
-			slog.Warn("catalog: dropping a cancelled pick", "entry", j.CatalogID, "err", err)
-		}
+	if opts.Catalog == nil {
+		return
+	}
+	opts.Catalog.Cancel(j.ID)
+	if err := opts.Catalog.Unpick(ctx, j.CatalogID); err != nil {
+		slog.Warn("catalog: dropping a cancelled pick", "entry", j.CatalogID, "err", err)
 	}
 }

@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -33,7 +32,6 @@ type Catalog struct {
 	Online  *sources.YtDlp // fetching is off while it has no yt-dlp
 	Lyrics  *lyrics.LRCLIB // nil: fetching is off
 	Library func() string  // the music folder; nil or "" turns fetching off
-	AI      *ai.Runner     // nil: fetched songs are not upgraded
 	wake    chan struct{}
 	online  online  // Online, or a fake in tests
 	lrclib  records // Lyrics, or a fake in tests; nil: fetching is off
@@ -44,8 +42,8 @@ type Catalog struct {
 }
 
 // New returns the catalog over the index db; Load fills it and Run fetches what gets queued.
-func New(db *sql.DB, online *sources.YtDlp, lrclib *lyrics.LRCLIB, library func() string, runner *ai.Runner) *Catalog {
-	c := &Catalog{DB: db, Online: online, Lyrics: lrclib, Library: library, AI: runner, wake: make(chan struct{}, 1), online: online}
+func New(db *sql.DB, online *sources.YtDlp, lrclib *lyrics.LRCLIB, library func() string) *Catalog {
+	c := &Catalog{DB: db, Online: online, Lyrics: lrclib, Library: library, wake: make(chan struct{}, 1), online: online}
 	if lrclib != nil { // a nil *LRCLIB in the interface would not be nil
 		c.lrclib = lrclib
 	}
@@ -60,7 +58,6 @@ const (
 	StatusUnavailable = "unavailable"
 	StatusFailed      = "failed"
 	StatusInLibrary   = "in_library"
-	StatusUpgrading   = "upgrading"
 	StatusReady       = "ready"
 	StatusNeedsReview = "needs_review"
 )
@@ -68,7 +65,7 @@ const (
 // Statuses lists every entry status.
 var Statuses = []string{
 	StatusNew, StatusQueued, StatusFetching, StatusUnavailable, StatusFailed,
-	StatusInLibrary, StatusUpgrading, StatusReady, StatusNeedsReview,
+	StatusInLibrary, StatusReady, StatusNeedsReview,
 }
 
 var (
@@ -130,11 +127,10 @@ type Entry struct {
 	Job          *EntryJob             `json:"job,omitempty"`
 }
 
-// EntryJob is an entry's queued or running job: its fetch, else its song's upgrade.
+// EntryJob is an entry's queued or running fetch.
 type EntryJob struct {
 	Status string `json:"status"`
-	// Ahead counts the jobs of its type that run before it, in NextJob's order, the running one
-	// included.
+	// Ahead counts the jobs that run before it, in NextJob's order, the running one included.
 	Ahead     int    `json:"ahead"`
 	StartedAt string `json:"startedAt,omitempty"` // a running job's, RFC 3339
 }
@@ -299,7 +295,7 @@ func (c *Catalog) Load(ctx context.Context) error {
 }
 
 // link points entries without a library song at an online save of the same title and artist (a
-// folder bundle without video, which the AI worker can upgrade), so songs the user saved already
+// folder bundle without video, which the ai-separator CLI can split), so songs the user saved already
 // count as fetched. The user's own files, karaoke or live versions among them, are not the
 // recording the catalog means.
 func (c *Catalog) link(ctx context.Context) error {
@@ -316,7 +312,7 @@ func (c *Catalog) link(ctx context.Context) error {
 	if err := c.each(ctx, `SELECT id, title, artist FROM catalog WHERE song_id NOT IN (SELECT id FROM songs)`, func(r []string) {
 		for _, s := range have[songKey(r[1], r[2])] {
 			// Either title may mark another recording: a live pick is not the studio save.
-			if !altered(s.title, r[1]) && !altered(r[1], s.title) && ai.Upgradable(s.path) {
+			if !altered(s.title, r[1]) && !altered(r[1], s.title) && library.IsFolderBundle(s.path) {
 				links[r[0]] = s.id
 				break
 			}
@@ -458,48 +454,35 @@ type activeJob struct {
 	err string // why it waits
 }
 
-// activeJobs returns the queued and running jobs, keyed by jobKey, with how many jobs of their
-// type run first. Without a runner no upgrade runs, so none is returned: upgrades queued while the
-// server had one wait for the next run that does.
+// activeJobs returns the queued and running downloads by catalog entry, with how many run first.
 func (c *Catalog) activeJobs(ctx context.Context) (map[string]activeJob, error) {
 	offline := c.Library != nil && c.Library() != "" && !library.Reachable(ctx, c.DB, c.Library())
-	rows, err := c.DB.QueryContext(ctx, `SELECT type, status, song_id, catalog_id, error, started_at FROM jobs
-		WHERE status IN ('queued', 'running') ORDER BY type, status = 'queued', priority DESC, created_at, rowid`)
+	rows, err := c.DB.QueryContext(ctx, `SELECT status, catalog_id, error, started_at FROM jobs
+		WHERE type = ? AND status IN ('queued', 'running') ORDER BY status = 'queued', priority DESC, created_at, rowid`, index.JobDownload)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	jobs, ahead := map[string]activeJob{}, map[string]int{}
-	for rows.Next() {
-		var typ, songID, catalogID string
+	jobs := map[string]activeJob{}
+	for ahead := 0; rows.Next(); ahead++ {
+		var catalogID string
 		var startedAt int64
-		var a activeJob
-		if err := rows.Scan(&typ, &a.Status, &songID, &catalogID, &a.err, &startedAt); err != nil {
+		a := activeJob{Ahead: ahead}
+		if err := rows.Scan(&a.Status, &catalogID, &a.err, &startedAt); err != nil {
 			return nil, err
 		}
-		a.Ahead = ahead[typ]
-		ahead[typ]++
 		if a.Status == index.JobRunning && startedAt > 0 {
 			a.StartedAt = time.Unix(0, startedAt).UTC().Format(time.RFC3339)
 		}
-		key := jobKey(index.JobDownload, catalogID)
-		switch {
-		case typ == index.JobUpgrade && c.AI == nil:
-			continue
-		case typ == index.JobUpgrade:
-			key = jobKey(typ, songID)
-		case offline && a.Status == index.JobQueued:
+		if offline && a.Status == index.JobQueued {
 			a.err = folderOffline
 		}
-		if _, ok := jobs[key]; !ok {
-			jobs[key] = a
+		if _, ok := jobs[catalogID]; !ok {
+			jobs[catalogID] = a
 		}
 	}
 	return jobs, rows.Err()
 }
-
-// jobKey keys activeJobs: a download by its catalog entry, an upgrade by its song.
-func jobKey(typ, id string) string { return typ + "\x00" + id }
 
 // derive sets an entry's status, error and job from its song's manifest ("" when it has none) and
 // the jobs for it.
@@ -515,7 +498,7 @@ func (c *Catalog) derive(ctx context.Context, e *Entry, manifest []byte, unavail
 		e.Capabilities, e.Alignment, e.DurationMs = &m.Capabilities, m.Alignment, m.DurationMs
 	}
 	// A first fetch, or one of an upload the user picked to replace the entry's song (EnqueueUpload).
-	if active, ok := jobs[jobKey(index.JobDownload, e.ID)]; ok {
+	if active, ok := jobs[e.ID]; ok {
 		e.Status, e.Error, e.Job = StatusQueued, active.err, &active.EntryJob
 		if active.Status == index.JobRunning {
 			e.Status = StatusFetching
@@ -536,19 +519,8 @@ func (c *Catalog) derive(ctx context.Context, e *Entry, manifest []byte, unavail
 		}
 		return err
 	}
-	if active, ok := jobs[jobKey(index.JobUpgrade, e.SongID)]; ok {
-		e.Status, e.Error, e.Job = StatusUpgrading, cmp.Or(active.err, errMsg), &active.EntryJob
-		return nil
-	}
 	if !m.Capabilities.HasThreeStems && !m.Capabilities.HasTwoStems {
-		last, ok, err := index.LatestJob(ctx, c.DB, index.JobUpgrade, e.SongID, "")
-		if err != nil {
-			return err
-		}
-		e.Status = StatusInLibrary
-		if ok && last.Status == index.JobFailed {
-			e.Error = last.Error
-		}
+		e.Status = StatusInLibrary // until the ai-separator CLI splits it
 	} else {
 		e.Status = StatusReady
 		failed := slices.IndexFunc(m.Warnings, func(w string) bool { return strings.HasPrefix(w, "Word sync failed") })
@@ -587,8 +559,7 @@ func wordSynced(m library.Manifest) bool {
 }
 
 // Enqueue queues an entry's download ahead of every pack's, the latest first, and returns its
-// job. An entry already in the library answers with its song's queued or running AI upgrade, or
-// with a done job naming the song.
+// job. An entry already in the library answers with a done job naming the song.
 func (c *Catalog) Enqueue(ctx context.Context, id string) (index.Job, error) {
 	if err := c.link(ctx); err != nil { // a song scanned since: link it, not a second copy
 		return index.Job{}, err
@@ -598,11 +569,6 @@ func (c *Catalog) Enqueue(ctx context.Context, id string) (index.Job, error) {
 		return index.Job{}, err
 	}
 	if songID != "" {
-		if c.AI != nil {
-			if j, ok, err := index.ActiveJob(ctx, c.DB, index.JobUpgrade, songID, ""); err != nil || ok {
-				return j, err
-			}
-		}
 		if j, ok, err := index.LatestJob(ctx, c.DB, index.JobDownload, songID, id); err != nil || ok && j.Status == index.JobDone {
 			return j, err
 		}
@@ -611,7 +577,7 @@ func (c *Catalog) Enqueue(ctx context.Context, id string) (index.Job, error) {
 	if _, err := c.folder(); err != nil {
 		return index.Job{}, err
 	}
-	return c.queue(ctx, id, int(time.Now().Unix())) // the song the host waits for, as upgrade-now's
+	return c.queue(ctx, id, int(time.Now().Unix())) // the song the host waits for, ahead of packs
 }
 
 // EnqueueUpload queues the fetch of one upload (a YouTube video id) for an entry, the user's pick
@@ -668,24 +634,14 @@ func (c *Catalog) Candidates(ctx context.Context, id string) ([]sources.Candidat
 	return slices.DeleteFunc(ranked, func(u sources.Candidate) bool { return u.ID == current }), nil
 }
 
-// RemoveSong moves a song's folder bundle to the trash (library.Trash), its queued or running AI
-// upgrade cancelled first, and unlinks it from the catalog. runner may be nil.
-func RemoveSong(ctx context.Context, db *sql.DB, runner *ai.Runner, songID string) error {
-	j, ok, err := index.ActiveJob(ctx, db, index.JobUpgrade, songID, "")
-	if err != nil {
-		return err
-	}
-	if ok {
-		if _, err := index.CancelJob(ctx, db, j.ID); err != nil && !errors.Is(err, index.ErrFinished) {
-			return err
-		}
-		runner.Cancel(j.ID) // before the move: the worker writes into the bundle
-	}
+// RemoveSong moves a song's folder bundle to the trash (library.Trash) and unlinks it from the
+// catalog.
+func RemoveSong(ctx context.Context, db *sql.DB, songID string) error {
 	if err := library.Trash(ctx, db, songID); err != nil {
 		return err
 	}
 	// What a failed replace of it recorded goes with it: the entry offers Get.
-	_, err = db.ExecContext(ctx, `UPDATE catalog SET song_id = '', unavailable = 0, error = '' WHERE song_id = ?`, songID)
+	_, err := db.ExecContext(ctx, `UPDATE catalog SET song_id = '', unavailable = 0, error = '' WHERE song_id = ?`, songID)
 	return err
 }
 
@@ -701,11 +657,7 @@ func (c *Catalog) CancelFetches(ctx context.Context, songID string) error {
 		return err
 	}
 	for _, j := range jobs {
-		if j.Type == index.JobDownload {
-			c.Cancel(j.ID)
-		} else {
-			c.AI.Cancel(j.ID) // nil-safe
-		}
+		c.Cancel(j.ID)
 	}
 	_, err = c.DB.ExecContext(ctx, `UPDATE catalog SET entry = json_remove(entry, '$.videoId') WHERE song_id = ?`, songID)
 	return err
@@ -916,15 +868,9 @@ func (c *Catalog) fetch(ctx context.Context, j index.Job, dir string) {
 	missing, unavailable := errors.AsType[notFound](err)
 	switch {
 	case err == nil:
-		// Queued before the entry gets its song, so it goes from fetching straight to upgrading. A
-		// single Get's upgrade goes ahead of a pack's too.
-		if c.AI != nil {
-			_, err = c.AI.Enqueue(ctx, songID, j.Priority > 0)
-		}
-		_, linkErr := c.DB.ExecContext(ctx, `UPDATE catalog SET song_id = ?, unavailable = 0, error = '' WHERE id = ?`, songID, j.CatalogID)
-		err = errors.Join(err, linkErr)
+		_, err = c.DB.ExecContext(ctx, `UPDATE catalog SET song_id = ?, unavailable = 0, error = '' WHERE id = ?`, songID, j.CatalogID)
 		if old != "" && old != songID { // the upload the user picked replaces the entry's song
-			err = errors.Join(err, RemoveSong(ctx, c.DB, c.AI, old))
+			err = errors.Join(err, RemoveSong(ctx, c.DB, old))
 		}
 		slog.Info("catalog: fetched", "job", j.ID, "entry", j.CatalogID, "song", songID)
 	case unavailable:
@@ -940,7 +886,7 @@ func (c *Catalog) fetch(ctx context.Context, j index.Job, dir string) {
 		err = nil
 	case transient(err) && j.Attempts < 2: // once: the first claim is attempt 1
 		why := sentence(err) + " Encore tries again in 5 minutes."
-		waits(j, why, err, index.Requeue(ctx, c.DB, j.ID, time.Now().Add(retryAfter), why, false))
+		waits(j, why, err, index.Requeue(ctx, c.DB, j.ID, time.Now().Add(retryAfter), why))
 		return
 	default:
 		status, msg = index.JobFailed, sentence(err)

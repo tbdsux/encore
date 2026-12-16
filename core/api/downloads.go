@@ -17,7 +17,7 @@ import (
 	"github.com/encore-karaoke/encore/core/sources"
 )
 
-// Job is a download or AI job (openapi.yaml#/components/schemas/Job).
+// Job is a download job (openapi.yaml#/components/schemas/Job).
 type Job struct {
 	ID        string `json:"id"`
 	Type      string `json:"type"`
@@ -32,13 +32,11 @@ type Job struct {
 	Attempts   int       `json:"attempts"`
 	// Existing marks Save Offline's answer for a track already in the library.
 	Existing bool `json:"existing,omitempty"`
-	// Resync marks an ai_upgrade that re-syncs the lyrics with the song's stems.
-	Resync bool `json:"resync,omitempty"`
 }
 
 // downloadRoutes serves Save Offline: an online track saved into the music folder as a .ksong
-// bundle, with its LRCLIB lyrics (plan §3.1, mode 3), then queued for the AI worker unless it has a
-// video. A track already in the library answers with its song.
+// bundle, with its LRCLIB lyrics (plan §3.1, mode 3). A track already in the library answers with
+// its song.
 // With the host PIN on, only the host may save, unless the room allows guest downloads (guard).
 // shortcut: the request answers once the song is saved, a few seconds, so it skips the job queue
 // (GET /jobs).
@@ -129,21 +127,6 @@ func downloadRoutes(mux *http.ServeMux, opts Options) {
 			return
 		}
 		opts.Online.Forget(id) // the bundle has its own copy
-		// A karaoke video shows its own lyrics, so it needs no stems or word sync. The bundle decides,
-		// not the request: saving a song again keeps the bundle saved before, maybe split already.
-		if opts.AI != nil {
-			var m library.Manifest
-			s, err := index.GetSong(ctx, opts.Songs, songID)
-			if err == nil {
-				err = json.Unmarshal(s.Manifest, &m)
-			}
-			if c := m.Capabilities; err == nil && !c.HasVideo && !c.HasThreeStems && !c.HasTwoStems {
-				_, err = opts.AI.Enqueue(ctx, songID, false)
-			}
-			if err != nil {
-				slog.Warn("ai upgrade", "song", songID, "err", err) // the song is saved; Upgrade Now can queue it later
-			}
-		}
 		writeJSON(w, http.StatusAccepted, "application/json", Job{ID: "download-" + id, Type: "offline_download", Status: "done", SongID: songID})
 	})
 }

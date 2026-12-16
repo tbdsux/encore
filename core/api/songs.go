@@ -117,8 +117,8 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		// shortcut: only UltraStar songs have notes; serve bundles' pitch maps once the AI worker
-		// extracts them.
+		// shortcut: only UltraStar songs have notes; serve bundles' pitch maps once the ai-separator
+		// CLI extracts them.
 		if _, _, pitch := lyrics.ParseUltraStar(text); lyrics.IsUltraStar(text) && pitch != nil {
 			writeJSON(w, http.StatusOK, "application/json", pitch)
 			return
@@ -127,7 +127,7 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 	})
 
 	mux.HandleFunc("PATCH /api/v1/songs/{id}/offset", func(w http.ResponseWriter, r *http.Request) {
-		offset, ok := readOffset(w, r, false)
+		offset, ok := readOffset(w, r)
 		if !ok {
 			return
 		}

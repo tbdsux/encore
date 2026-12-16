@@ -21,7 +21,7 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	offline := catalog.New(db, nil, nil, nil, nil)
+	offline := catalog.New(db, nil, nil, nil)
 	if err := offline.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -68,14 +68,14 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 	fakeYtDlp(t) // yt-dlp must be on PATH to queue fetches
-	noFolder := catalog.New(db, &sources.YtDlp{}, lyrics.NewLRCLIB("test"), func() string { return "" }, nil)
+	noFolder := catalog.New(db, &sources.YtDlp{}, lyrics.NewLRCLIB("test"), func() string { return "" })
 	if rec := post(New(Options{Songs: db, Catalog: noFolder}), "/api/v1/catalog/queen-bohemian-rhapsody/fetch"); rec.Code != http.StatusServiceUnavailable ||
 		!strings.Contains(rec.Body.String(), "music folder") {
 		t.Errorf("POST without a music folder = %d %s, want 503", rec.Code, rec.Body)
 	}
 
 	// yt-dlp itself is only run by catalog.Run, which this test does not start.
-	h = New(Options{Songs: db, Catalog: catalog.New(db, &sources.YtDlp{}, lyrics.NewLRCLIB("test"), t.TempDir, nil)})
+	h = New(Options{Songs: db, Catalog: catalog.New(db, &sources.YtDlp{}, lyrics.NewLRCLIB("test"), t.TempDir)})
 	var job Job
 	if rec := post(h, "/api/v1/catalog/queen-bohemian-rhapsody/fetch"); rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &job) != nil ||
 		job.Type != index.JobDownload || job.Status != index.JobQueued || job.CatalogID != "queen-bohemian-rhapsody" {
@@ -141,7 +141,7 @@ func fakeLRCLIB(t *testing.T) *lyrics.LRCLIB {
 
 func TestCatalogMore(t *testing.T) {
 	db := testDB(t)
-	c := catalog.New(db, nil, fakeLRCLIB(t), nil, nil)
+	c := catalog.New(db, nil, fakeLRCLIB(t), nil)
 	if err := c.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestCatalogMore(t *testing.T) {
 		t.Errorf("GET /catalog/more without a catalog = %d %s", rec.Code, rec.Body)
 	}
 	down := &lyrics.LRCLIB{BaseURL: "http://127.0.0.1:1", Client: http.DefaultClient}
-	if rec := get(t, New(Options{Songs: db, Catalog: catalog.New(db, nil, down, nil, nil)}), "/api/v1/catalog/more?q=zib"); rec.Code != http.StatusServiceUnavailable {
+	if rec := get(t, New(Options{Songs: db, Catalog: catalog.New(db, nil, down, nil)}), "/api/v1/catalog/more?q=zib"); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("GET /catalog/more with LRCLIB down = %d %s, want 503", rec.Code, rec.Body)
 	}
 }
@@ -190,13 +190,13 @@ func TestCatalogEntries(t *testing.T) {
 		}
 	}
 	offlineDB := testDB(t)
-	offline := catalog.New(offlineDB, nil, lrclib, t.TempDir, nil) // no yt-dlp: fetching is off
+	offline := catalog.New(offlineDB, nil, lrclib, t.TempDir) // no yt-dlp: fetching is off
 	if rec := post(New(Options{Songs: offlineDB, Catalog: offline}), `{"lrclibId":"4242"}`); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("POST without yt-dlp = %d %s, want 503", rec.Code, rec.Body)
 	}
 
 	fakeYtDlp(t) // catalog.Run, which would run it, is not started
-	c := catalog.New(db, sources.NewYtDlp(t.TempDir()), lrclib, t.TempDir, nil)
+	c := catalog.New(db, sources.NewYtDlp(t.TempDir()), lrclib, t.TempDir)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestCatalogEntries(t *testing.T) {
 	if rec := post(h, `{"lrclibId":"999"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("POST an unknown record = %d %s, want 404", rec.Code, rec.Body)
 	}
-	down := catalog.New(db, &sources.YtDlp{}, &lyrics.LRCLIB{BaseURL: "http://127.0.0.1:1", Client: http.DefaultClient}, t.TempDir, nil)
+	down := catalog.New(db, &sources.YtDlp{}, &lyrics.LRCLIB{BaseURL: "http://127.0.0.1:1", Client: http.DefaultClient}, t.TempDir)
 	if rec := post(New(Options{Songs: db, Catalog: down}), `{"lrclibId":"4242"}`); rec.Code != http.StatusServiceUnavailable ||
 		!strings.Contains(rec.Body.String(), "LRCLIB") {
 		t.Errorf("POST with LRCLIB down = %d %s, want 503 naming LRCLIB", rec.Code, rec.Body)
@@ -280,7 +280,7 @@ func TestUserPacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	c := catalog.New(db, nil, nil, nil, nil)
+	c := catalog.New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestPackFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	c := catalog.New(db, nil, nil, nil, nil)
+	c := catalog.New(db, nil, nil, nil)
 	if err := c.Load(ctx); err != nil {
 		t.Fatal(err)
 	}

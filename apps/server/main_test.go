@@ -16,18 +16,12 @@ import (
 
 func TestRunServesAPIAndShutsDown(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
-	// A worker whose health check fails: the server must report it broken, with its sentence.
-	worker := filepath.Join(t.TempDir(), "ai-separator")
-	script := "#!/bin/sh\necho '{\"ok\": false, \"device\": \"cpu\", \"error\": \"Fake worker says no.\"}'\nexit 1\n"
-	if err := os.WriteFile(worker, []byte(script), 0o700); err != nil { //nolint:gosec // a test script must be executable
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)
 	go func() {
 		done <- run(ctx, []string{"-addr", "127.0.0.1:0"}, func(key string) string {
-			return map[string]string{"ENCORE_DATA_DIR": dataDir, "ENCORE_AI_WORKER": worker + " -"}[key]
+			return map[string]string{"ENCORE_DATA_DIR": dataDir}[key]
 		}, ready)
 	}()
 
@@ -52,17 +46,8 @@ func TestRunServesAPIAndShutsDown(t *testing.T) {
 		_ = res.Body.Close()
 		return res.StatusCode, string(body)
 	}
-	// The old ENCORE_AI_WORKER form ends with "-"; the worker's check runs in the background.
-	var status int
-	var body string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if status, body = get("/api/v1/system/info"); !strings.Contains(body, `"state":"checking"`) {
-			break
-		}
-	}
-	if status != http.StatusOK || !strings.Contains(body, `"protocolVersion":1`) || !strings.Contains(body, `"aiWorkerOnline":false`) ||
-		!strings.Contains(body, `"state":"broken"`) || !strings.Contains(body, `"error":"Fake worker says no."`) {
-		t.Errorf("GET /api/v1/system/info = %d %s; want protocol 1 and the broken AI worker from ENCORE_AI_WORKER", status, body)
+	if status, body := get("/api/v1/system/info"); status != http.StatusOK || !strings.Contains(body, `"protocolVersion":1`) {
+		t.Errorf("GET /api/v1/system/info = %d %s; want protocol 1", status, body)
 	}
 	if status, body := get("/api/v1/catalog/packs"); status != http.StatusOK || !strings.Contains(body, `"id":"classics"`) {
 		t.Errorf("GET /api/v1/catalog/packs = %d %s; want the loaded packs", status, body)

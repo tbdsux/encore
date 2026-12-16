@@ -23,7 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/encore-karaoke/encore/core/ai"
 	"github.com/encore-karaoke/encore/core/api"
 	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
@@ -43,7 +42,7 @@ var version = "dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// A server started by launchd or systemd has a bare PATH, without ffmpeg, yt-dlp or the worker.
+	// A server started by launchd or systemd has a bare PATH, without ffmpeg or yt-dlp.
 	err := os.Setenv("PATH", sources.ToolDirs(os.Getenv("PATH")))
 	if err == nil {
 		err = run(ctx, os.Args[1:], os.Getenv, nil)
@@ -62,7 +61,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	addr := flags.String("addr", envOr(getenv, "ENCORE_ADDR", ":8080"), "listen address (env ENCORE_ADDR)")
 	dataDir := flags.String("data-dir", envOr(getenv, "ENCORE_DATA_DIR", "data"), "where the library database lives (env ENCORE_DATA_DIR)")
 	libraryDir := flags.String("library-dir", getenv("ENCORE_LIBRARY_DIR"), "music folder to scan at startup (env ENCORE_LIBRARY_DIR)")
-	aiWorker := flags.String("ai-worker", getenv("ENCORE_AI_WORKER"), "AI worker program that splits songs into stems; default <data-dir>/ai-worker/bin/ai-separator, else where `bun run worker:install` puts it, else ai-separator on PATH (env ENCORE_AI_WORKER)")
 	tlsCert := flags.String("tls-cert", getenv("ENCORE_TLS_CERT"), "TLS certificate file, to serve HTTPS with -tls-key (env ENCORE_TLS_CERT)")
 	tlsKey := flags.String("tls-key", getenv("ENCORE_TLS_KEY"), "TLS key file, to serve HTTPS with -tls-cert (env ENCORE_TLS_KEY)")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -106,19 +104,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	go sources.Sweep(filepath.Join(*dataDir, "online"), 30*24*time.Hour)
 	go sources.Sweep(filepath.Join(*dataDir, "audio"), 30*24*time.Hour)
 	lrclib := lyrics.NewLRCLIB(version)
-	var runner *ai.Runner
-	// -ai-worker overrides ENCORE_AI_WORKER, its default.
-	if command := ai.FindWorker(func(string) string { return *aiWorker }, *dataDir); command != nil {
-		runner = ai.NewRunner(db, command)
-		slog.Info("ai worker", "command", command)
-	} else {
-		workerDir := filepath.Join(*dataDir, "ai-worker")
-		if abs, err := filepath.Abs(workerDir); err == nil { // bun runs the script from the repo root
-			workerDir = abs
-		}
-		slog.Info("ai upgrades off: in the repo, run `bun run worker:install` (or `bun run worker:install \"" + workerDir + "\"`), or set -ai-worker or ENCORE_AI_WORKER")
-	}
-	songCatalog := catalog.New(db, online, lrclib, func() string { return *libraryDir }, runner)
+	songCatalog := catalog.New(db, online, lrclib, func() string { return *libraryDir })
 	if err := songCatalog.Load(ctx); err != nil {
 		slog.Error("catalog load", "err", err)
 	}
@@ -128,14 +114,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	jobsCtx, stopJobs := context.WithCancel(ctx)
 	var jobs sync.WaitGroup
 	defer func() { stopJobs(); jobs.Wait() }() // stop the job loops before closing the index
-	// The job types something runs: without a runner, upgrades wait for a run that has one.
-	types := []string{index.JobDownload}
 	jobs.Go(func() { songCatalog.Run(jobsCtx) })
-	if runner != nil {
-		types = append(types, index.JobUpgrade)
-		jobs.Go(func() { runner.Run(jobsCtx) })
-	}
 	if runtime.GOOS == "darwin" { // a pack runs for hours: keep the Mac from sleeping meanwhile
+		types := []string{index.JobDownload}
 		jobs.Go(func() { whileJobs(jobsCtx, db, 30*time.Second, types, func() func() { return caffeinate(jobsCtx) }) })
 	}
 
@@ -151,7 +132,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 		Handler: api.New(api.Options{
 			Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
 			CacheDir: filepath.Join(*dataDir, "audio"), Library: func() string { return *libraryDir },
-			AI: runner, Catalog: songCatalog,
+			Catalog: songCatalog,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
