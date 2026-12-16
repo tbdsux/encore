@@ -118,7 +118,6 @@ object EncoreTokens {
             val outlineWidth = 2.dp
             val feather = 0.dp
             val inactiveOpacity = 0.5f
-            val inactiveBlur = 0.dp
         }
         object Modern {
             val fontFamily = listOf("Figtree Variable", "Figtree", "ui-sans-serif", "system-ui", "sans-serif")
@@ -129,8 +128,7 @@ object EncoreTokens {
             val outline = androidx.compose.ui.graphics.Color(0x00000000)
             val outlineWidth = 0.dp
             val feather = 12.dp
-            val inactiveOpacity = 0.4f
-            val inactiveBlur = 2.dp
+            val inactiveOpacity = 1f
         }
     }
     object Stage {

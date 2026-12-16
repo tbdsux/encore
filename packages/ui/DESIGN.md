@@ -6,12 +6,12 @@ Encore should feel like the last song of a good night: a dark room, warm light o
 
 The references were used for ideas, never for layouts, names, logos or brand colors.
 
-| Reference                                                                                                                        | Idea Encore takes                                                                                                                                                                                                                                    |
-| :------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Vinyl and CD styles in Singline Karaoke mode](https://dribbble.com/shots/27758926-Vinyl-and-CD-styles-in-Singline-Karaoke-mode) | The disc as the now-playing object (vinyl or CD, cover art on its face, partly off-canvas); a blurred, dimmed cover-art backdrop; lyrics with depth of field, where lines away from the active one blur and fade; a floating glass mini-player pill. |
-| [KaraFun](https://www.karafun.com/)                                                                                              | Karaoke as a party, not a utility: one warm, saturated accent against dark app chrome; bold rounded display type; a classic centred lyric screen with a high-contrast fill over a moving backdrop; singer and key/tempo controls a tap away.         |
-| [Karaoke (Mike Crane)](https://dribbble.com/shots/27642853-Karaoke)                                                              | Let the song tint the room: surfaces take their colour from the cover art; a left-aligned lyric column where only the active line is bright and later lines fade into the bottom edge; a quiet background that moves with the beat.                  |
-| [Music Mobile App Search & Karaoke mode](https://dribbble.com/shots/26069889-Music-Mobile-App-Search-Karaoke-mode)               | Thumb-first mobile: pill search field, large rounded tiles with saturated fills for playlists, a floating pill tab bar, and a compact lyric card with the current lines bold and the rest dimmed.                                                    |
+| Reference                                                                                                                        | Idea Encore takes                                                                                                                                                                                                                            |
+| :------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Vinyl and CD styles in Singline Karaoke mode](https://dribbble.com/shots/27758926-Vinyl-and-CD-styles-in-Singline-Karaoke-mode) | The disc as the now-playing object (vinyl or CD, cover art on its face, partly off-canvas); a blurred, dimmed cover-art backdrop; lyrics where lines away from the active one step back; a floating glass mini-player pill.                  |
+| [KaraFun](https://www.karafun.com/)                                                                                              | Karaoke as a party, not a utility: one warm, saturated accent against dark app chrome; bold rounded display type; a classic centred lyric screen with a high-contrast fill over a moving backdrop; singer and key/tempo controls a tap away. |
+| [Karaoke (Mike Crane)](https://dribbble.com/shots/27642853-Karaoke)                                                              | Let the song tint the room: surfaces take their colour from the cover art; a left-aligned lyric column where only the active line is bright and later lines fade into the bottom edge; a quiet background that moves with the beat.          |
+| [Music Mobile App Search & Karaoke mode](https://dribbble.com/shots/26069889-Music-Mobile-App-Search-Karaoke-mode)               | Thumb-first mobile: pill search field, large rounded tiles with saturated fills for playlists, a floating pill tab bar, and a compact lyric card with the current lines bold and the rest dimmed.                                            |
 
 ## Mood: curtain call
 
@@ -101,12 +101,12 @@ It spins at 33⅓ rpm while playing and stops where it is when paused, rather th
 
 ## Lyrics
 
-A lyric line fills from left to right as it is sung, driven by playback progress. Wrapped lines fill line by line, in reading order. Lines around the active one step back:
+A lyric line fills from left to right as it is sung, driven by playback progress. Wrapped lines fill line by line, in reading order. Lines around the active one step back, but stay sharp: lines change too fast for blur to read as depth. Only the line being sung wears the singer's colour; a waiting line's duet badge is neutral:
 
-| Preset      | Face                       | Layout       | Sung / unsung                                     | Inactive lines                               |
-| :---------- | :------------------------- | :----------- | :------------------------------------------------ | :------------------------------------------- |
-| **Classic** | Bricolage Grotesque, heavy | Centred      | Gold fill over white, dark halo, hard edge        | Dimmed                                       |
-| **Modern**  | Figtree, bold              | Left-aligned | White over translucent white, soft feathered edge | Dimmed and slightly blurred (depth of field) |
+| Preset      | Face                       | Layout       | Sung / unsung                                     | Inactive lines              |
+| :---------- | :------------------------- | :----------- | :------------------------------------------------ | :-------------------------- |
+| **Classic** | Bricolage Grotesque, heavy | Centred      | Gold fill over white, dark halo, hard edge        | Dimmed                      |
+| **Modern**  | Figtree, bold              | Left-aligned | White over translucent white, soft feathered edge | Translucent white, unfilled |
 
 Classic is the high-contrast choice for busy video backdrops; Modern is the calm, lyrics-first choice over a blurred cover. In a duet, the singer's colour replaces the preset's sung colour. Countdown dots before an entrance and the pitch-bar and visualiser themes (plan §6.2) build on the same tokens later.
 

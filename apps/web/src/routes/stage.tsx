@@ -16,8 +16,8 @@ function Stage() {
   const ms = useSimulatedClock(song.durationMs);
   const next = queue[0];
   const nextGuest = next && (guestById(next.guestId) ?? host);
-  // Classic: bold centred lyrics, nothing else. Modern: the record turns beside lyrics that blur
-  // all but the line being sung.
+  // Classic: bold centred lyrics, nothing else. Modern: the record turns beside lyrics where only
+  // the line being sung fills with colour.
   const [theme] = useStageTheme();
   const classic = theme === 'classic';
 

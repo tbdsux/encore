@@ -218,7 +218,7 @@ TVs, HDMI ARC soundbars, and Bluetooth speakers often introduce `40–250ms` of 
 ### 6.2 Pluggable Visual Themes (Switchable Live)
 Themes decouple cleanly from playback via a **Stage Renderer Interface**:
 1. **KaraFun Classic:** High-contrast bold lyrics centered over subtle animated gradients or video, with an unobtrusive "Up Next" bar and corner QR code.
-2. **Modern Lyrics-First (Apple Music Sing Style):** Fluid kinetic typography with active-line focus, soft blur on surrounding lines, and beat-reactive blurred album-art shader background.
+2. **Modern Lyrics-First (Apple Music Sing Style):** Fluid kinetic typography with active-line focus, sharp uncoloured surrounding lines, and beat-reactive blurred album-art shader background.
 3. **Arcade Pitch-Bar (UltraStar / SingStar Style):** Top/center scrolling piano-roll showing target vocal pitch notes (2 lanes for Duets), real-time glowing singer pitch trail, phrase ratings (`Perfect!`, `Great!`), and live score/combo counter, with lyrics anchored below.
 4. **Music Video / Ambient Visualizer:** Full-screen background video (or burned-in karaoke video) or GPU audio-reactive visualizer with high-legibility outlined lyrics.
 

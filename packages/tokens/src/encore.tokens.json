@@ -188,11 +188,10 @@
         "$description": "Blur radius of the dark halo (drawn twice) that keeps lyrics legible over video"
       },
       "feather": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } },
-      "inactive-opacity": { "$type": "number", "$value": 0.5 },
-      "inactive-blur": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } }
+      "inactive-opacity": { "$type": "number", "$value": 0.5 }
     },
     "modern": {
-      "$description": "Left-aligned lyrics-first look with a soft white fill and depth of field",
+      "$description": "Left-aligned lyrics-first look with a soft white fill; waiting lines stay sharp and uncoloured",
       "font-family": { "$type": "fontFamily", "$value": "{font.family.sans}" },
       "font-weight": { "$type": "fontWeight", "$value": "{font.weight.bold}" },
       "size": { "$type": "dimension", "$value": { "value": 2.5, "unit": "rem" } },
@@ -207,8 +206,7 @@
       },
       "outline-width": { "$type": "dimension", "$value": { "value": 0, "unit": "rem" } },
       "feather": { "$type": "dimension", "$value": { "value": 0.75, "unit": "rem" } },
-      "inactive-opacity": { "$type": "number", "$value": 0.4 },
-      "inactive-blur": { "$type": "dimension", "$value": { "value": 0.125, "unit": "rem" } }
+      "inactive-opacity": { "$type": "number", "$value": 1 }
     }
   }
 }

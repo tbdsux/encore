@@ -13,7 +13,7 @@ export type LyricLineProps = {
   theme?: 'classic' | 'modern';
   /** Duet singer: their colour replaces the preset's sung colour. */
   singer?: Singer;
-  /** Lines other than the one being sung step back (dimmed, and blurred in Modern). */
+  /** Lines other than the one being sung step back: sharp but uncoloured, dimmed in Classic. */
   active?: boolean;
   className?: string;
 };
@@ -47,7 +47,7 @@ export function LyricLine({
     fontSize: singer === 'backing' ? `calc(${token('size')} * 0.75)` : token('size'),
     opacity: active ? 1 : token('inactive-opacity'),
     // A drop-shadow halo, not text-stroke: stroke exposes overlapping contours in variable fonts.
-    filter: `${active ? '' : `blur(${token('inactive-blur')}) `}${halo} ${halo}`,
+    filter: `${halo} ${halo}`,
   } as CSSProperties;
 
   return (
@@ -55,7 +55,7 @@ export function LyricLine({
       data-lyric-theme={theme}
       aria-current={active || undefined}
       className={cn(
-        'leading-snug text-balance transition-[opacity,filter] duration-(--encore-duration-slow) ease-standard motion-reduce:transition-none',
+        'leading-snug text-balance transition-opacity duration-(--encore-duration-slow) ease-standard motion-reduce:transition-none',
         theme === 'classic' ? 'text-center' : 'text-left',
         singer === 'backing' && 'italic',
         className,
@@ -67,7 +67,8 @@ export function LyricLine({
           <span
             aria-hidden="true"
             className="mr-[0.4em] inline-block rounded-xs px-[0.35em] align-middle font-sans text-[0.4em] leading-normal font-bold text-fg-on-accent"
-            style={{ backgroundColor: sung }}
+            // Only the line being sung wears the singer's colour; a waiting line's badge stays neutral.
+            style={{ backgroundColor: active ? sung : 'var(--encore-color-fg-muted)' }}
           >
             {badge.text}
           </span>

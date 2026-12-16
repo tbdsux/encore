@@ -69,6 +69,13 @@ describe('LyricLine', () => {
     expect(screen.getByText('Singer B:')).toBeTruthy();
   });
 
+  test('a waiting line stays sharp and leaves the singer colour to the line being sung', () => {
+    render(<LyricLine text="Next up" singer="B" theme="modern" active={false} />);
+    expect(line('Next up').style.filter).not.toContain('blur');
+    const badge = line('Next up').querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(badge.style.backgroundColor).toBe('var(--encore-color-fg-muted)');
+  });
+
   test('marks the line being sung', () => {
     render(
       <>

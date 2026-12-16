@@ -113,7 +113,6 @@ public enum EncoreTokens {
             public static let outlineWidth = CGFloat(2)
             public static let feather = CGFloat(0)
             public static let inactiveOpacity = Double(0.5)
-            public static let inactiveBlur = CGFloat(0)
         }
         public enum Modern {
             public static let fontFamily = ["Figtree Variable", "Figtree", "ui-sans-serif", "system-ui", "sans-serif"]
@@ -124,8 +123,7 @@ public enum EncoreTokens {
             public static let outline = SwiftUI.Color(.sRGB, red: 0, green: 0, blue: 0, opacity: 0)
             public static let outlineWidth = CGFloat(0)
             public static let feather = CGFloat(12)
-            public static let inactiveOpacity = Double(0.4)
-            public static let inactiveBlur = CGFloat(2)
+            public static let inactiveOpacity = Double(1)
         }
     }
     public enum Stage {

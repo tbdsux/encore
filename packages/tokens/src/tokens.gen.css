@@ -78,7 +78,6 @@
   --encore-lyric-classic-outline-width: 0.125rem;
   --encore-lyric-classic-feather: 0rem;
   --encore-lyric-classic-inactive-opacity: 0.5;
-  --encore-lyric-classic-inactive-blur: 0rem;
   --encore-lyric-modern-font-family: 'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, sans-serif;
   --encore-lyric-modern-font-weight: 700;
   --encore-lyric-modern-size: 2.5rem;
@@ -87,8 +86,7 @@
   --encore-lyric-modern-outline: #00000000;
   --encore-lyric-modern-outline-width: 0rem;
   --encore-lyric-modern-feather: 0.75rem;
-  --encore-lyric-modern-inactive-opacity: 0.4;
-  --encore-lyric-modern-inactive-blur: 0.125rem;
+  --encore-lyric-modern-inactive-opacity: 1;
 }
 
 [data-theme='stage'] {
