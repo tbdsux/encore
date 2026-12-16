@@ -3,7 +3,13 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { Avatar, Countdown, useStageTheme } from '../components';
 import { coverUrl, guestById, host, lyrics, nowPlaying, queue } from '../mock';
-import { countdownDots, lineProgress, useSimulatedClock, visibleLines } from '../playback';
+import {
+  countdownDots,
+  lineProgress,
+  shownSinger,
+  useSimulatedClock,
+  visibleLines,
+} from '../playback';
 
 export const Route = createFileRoute('/stage')({ component: Stage });
 
@@ -59,7 +65,7 @@ function Stage() {
             key={line.id}
             theme={classic ? 'classic' : 'modern'}
             text={line.text}
-            singer={line.singer}
+            singer={shownSinger(line, lyrics.lines)}
             active={active}
             progress={active ? lineProgress(line, ms) : 0}
           />

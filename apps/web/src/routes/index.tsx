@@ -71,6 +71,7 @@ import {
   lineSpan,
   type Playback,
   setAudioDelay,
+  shownSinger,
   storedAudioDelay,
   syncVideo,
   tempoRange,
@@ -1120,7 +1121,7 @@ function SongProgress({
                 key={line.id}
                 theme="modern"
                 text={line.text}
-                singer={line.singer}
+                singer={shownSinger(line, lyrics?.lines ?? [])}
                 active={active}
                 progress={active ? (plain ? 1 : lineProgress(line, lyricMs)) : 0}
               />

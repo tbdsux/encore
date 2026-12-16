@@ -10,6 +10,7 @@ import {
   lineProgress,
   loadSource,
   setAudioDelay,
+  shownSinger,
   storedAudioDelay,
   syncVideo,
   tempoRange,
@@ -61,6 +62,30 @@ describe('visibleLines', () => {
 
   test('previews the next line through an interlude', () => {
     expect(ids(10_000)).toEqual(['l3']);
+  });
+});
+
+/** A line sung by `singer`. */
+const sungBy = (singer: 'A' | 'B' | 'both' | 'backing') => ({
+  id: singer,
+  singer,
+  lane: 0 as const,
+  text: '',
+});
+
+describe('shownSinger', () => {
+  test('marks no singer in a solo song, all tagged "A", but keeps backing lines', () => {
+    const solo = [sungBy('A'), sungBy('backing')];
+    expect(shownSinger(solo[0]!, solo)).toBeUndefined();
+    expect(shownSinger(solo[1]!, solo)).toBe('backing');
+  });
+
+  test('marks every singer once a second singer or both sing', () => {
+    for (const other of ['B', 'both'] as const) {
+      const duet = [sungBy('A'), sungBy(other)];
+      expect(shownSinger(duet[0]!, duet)).toBe('A');
+      expect(shownSinger(duet[1]!, duet)).toBe(other);
+    }
   });
 });
 

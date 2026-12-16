@@ -292,6 +292,15 @@ export function countdownDots(lines: Line[], ms: number): number {
   return Math.ceil(left / 1000);
 }
 
+/**
+ * The singer a line shows. Solo songs tag every line "A", a badge and colour that tell nobody
+ * apart, so they show none and keep the preset's colours; backing lines keep their own look.
+ */
+export function shownSinger(line: Line, lines: Line[]): Line['singer'] | undefined {
+  const duet = lines.some(({ singer }) => singer === 'B' || singer === 'both');
+  return duet || line.singer === 'backing' ? line.singer : undefined;
+}
+
 /** Lines to show at `ms`: every line being sung (top lane first), then the next one to come. */
 export function visibleLines(lines: Line[], ms: number): { line: Line; active: boolean }[] {
   const timed = lines
