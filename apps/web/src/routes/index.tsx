@@ -514,8 +514,9 @@ function OnlineList({
   );
 }
 
+// Scrolls rather than clips when the window is too short for the song, controls and mixer.
 const nowPanel =
-  '@container relative isolate order-1 flex min-h-[36rem] flex-col overflow-hidden rounded-lg border border-line-subtle lg:order-none lg:min-h-0 lg:[grid-area:now]';
+  '@container relative isolate order-1 flex min-h-[36rem] flex-col overflow-x-hidden overflow-y-auto rounded-lg border border-line-subtle lg:order-none lg:min-h-0 lg:[grid-area:now]';
 
 type NowPlayingProps = {
   item: QueueItem | undefined;
@@ -673,15 +674,14 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
 
   return (
     <section aria-label="Now playing" className={nowPanel}>
-      {/* The cover tints the room: blurred and dimmed behind everything. */}
-      <img
-        src={cover}
-        alt=""
-        className="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-30 blur-3xl"
-      />
+      {/* The cover tints the room: blurred and dimmed behind everything. Clipped here so the
+          enlarged image doesn't make the panel scrollable. */}
+      <div className="absolute inset-0 -z-10 overflow-hidden">
+        <img src={cover} alt="" className="size-full scale-125 object-cover opacity-30 blur-3xl" />
+      </div>
       <div className="absolute inset-0 -z-10 bg-linear-to-b from-surface-base/40 to-surface-base" />
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-6 py-6 pr-6 @3xl:gap-10 @3xl:pr-10">
+      <div className="grid flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-6 overflow-clip py-6 pr-6 @3xl:gap-10 @3xl:pr-10">
         {/* Partly off the panel's edge, like a record half out of its sleeve. */}
         {video && song?.assets.video?.mimeType === 'application/x-cdg' ? (
           <CdgScreen
@@ -699,12 +699,15 @@ function Playing({ item, hasNext, onNext, onEnded }: NowPlayingProps & { item: Q
             className="bg-black ml-6 aspect-video w-[calc(100%-1.5rem)] rounded-md object-contain"
           />
         ) : (
-          <DiscArt
-            label={item.artist ? `${item.title} by ${item.artist}` : item.title}
-            src={cover}
-            playing={playback.playing}
-            className="-ml-[38%] w-[138%]"
-          />
+          // Out of flow so the disc bleeds past the panel's edges instead of setting its height.
+          <div className="relative self-stretch">
+            <DiscArt
+              label={item.artist ? `${item.title} by ${item.artist}` : item.title}
+              src={cover}
+              playing={playback.playing}
+              className="absolute top-1/2 -left-[38%] w-[138%] -translate-y-1/2"
+            />
+          </div>
         )}
         <div className="grid min-w-0 gap-6">
           <div className="grid gap-2">
