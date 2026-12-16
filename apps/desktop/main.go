@@ -7,12 +7,16 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -117,6 +121,29 @@ func (l *Library) scan(ctx context.Context, dir string) error {
 	}
 	slog.Info("library scanned", "dir", dir, "newOrChanged", n, "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+// serveLAN serves handler on port 8080 of every interface, or on any free port when that one is
+// taken (encore-server running too); the server's Addr is localhost and that port.
+func serveLAN(handler http.Handler) (*http.Server, error) {
+	lc := new(net.ListenConfig)
+	ln, err := lc.Listen(context.Background(), "tcp", ":8080")
+	if err != nil {
+		if ln, err = lc.Listen(context.Background(), "tcp", ":0"); err != nil {
+			return nil, err
+		}
+	}
+	srv := &http.Server{
+		Addr:              net.JoinHostPort("localhost", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)),
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("LAN server", "err", err)
+		}
+	}()
+	return srv, nil
 }
 
 // maxLogSize is how large encore.log may grow before the next start empties it.
@@ -278,7 +305,26 @@ func main() {
 		CacheDir: filepath.Join(dataDir, "audio"), Library: lib.Folder,
 		AI: runner, Catalog: songCatalog,
 	})
-	if err := mygo.Protocol.Handle("mygo", handler); err != nil {
+	// Guests' phones reach the party room and the Remote over HTTP on the LAN, and this app's own
+	// pages open the room's WebSocket there: the mygo scheme carries no WebSockets. Their requests
+	// get its address as their host, so the room's join URL names it (core/api joinURL). Under
+	// `mygo dev` the pages use the Vite proxy to a server on :8080 instead.
+	pageHost := "localhost"
+	var lan *http.Server
+	if !mygo.IsDev() {
+		if lan, err = serveLAN(handler); err != nil {
+			slog.Warn("no LAN server: guests can't join the party", "err", err)
+		} else {
+			pageHost = lan.Addr
+			slog.Info("party room on the LAN", "addr", lan.Addr)
+		}
+	}
+	err = mygo.Protocol.Handle("mygo", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Host = pageHost
+		handler.ServeHTTP(w, r)
+	}))
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -328,6 +374,9 @@ func main() {
 		})
 	})
 	err = mygo.App.Run()
+	if lan != nil {
+		_ = lan.Close() // no requests reach the index once it closes
+	}
 	stopJobs() // also stops a running AI worker, which would otherwise outlive the app
 	jobs.Wait()
 	_ = db.Close()

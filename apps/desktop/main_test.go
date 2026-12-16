@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,5 +125,35 @@ func TestWhileJobs(t *testing.T) {
 	<-stopped
 	if len(events) != 0 {
 		t.Errorf("%d more events after the jobs ended", len(events))
+	}
+}
+
+func TestServeLAN(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "encore") })
+	first, err := serveLAN(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = first.Close() })
+	// A second one finds its port taken (by the first, or by anything else on 8080) and takes another.
+	second, err := serveLAN(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	if first.Addr == second.Addr {
+		t.Fatalf("both on %s", first.Addr)
+	}
+	for _, srv := range []*http.Server{first, second} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+srv.Addr+"/", nil)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if string(b) != "encore" {
+			t.Errorf("%s answered %q", srv.Addr, b)
+		}
 	}
 }
