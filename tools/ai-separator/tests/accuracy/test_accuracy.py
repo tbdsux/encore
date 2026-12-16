@@ -1,9 +1,9 @@
 """Word sync accuracy on real songs: `uv run --extra separator pytest -m accuracy`.
 
-The songs are .ksong bundles in ~/.cache/encore/golden/bundles, re-synced through the app so they
-hold their source lyrics.line.json. They contain lyrics, so they never enter the repo: baseline.json
-keeps only each song's counts, keyed by its manifest id. A song fails when it aligns more than one
-line fewer than its baseline.
+The songs are .ksong bundles in ~/.cache/encore/golden/bundles, run through
+`ai-separator --resync` so they hold their source lyrics.line.json. They contain lyrics, so they never
+enter the repo: baseline.json keeps only each song's counts, keyed by its manifest id. A song fails
+when it aligns more than one line fewer than its baseline.
 """
 
 import json

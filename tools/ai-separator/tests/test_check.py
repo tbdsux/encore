@@ -54,7 +54,7 @@ def test_fails_when_a_module_does_not_import(
         "ok": False,
         "device": "cpu",
         "modelsMissing": False,
-        "error": f"The AI worker cannot load {module.partition('.')[0]}: No module named '{module}'.",
+        "error": f"ai-separator cannot load {module.partition('.')[0]}: No module named '{module}'.",
     }
 
 
@@ -130,7 +130,7 @@ def test_fails_when_the_download_fails(
     )
 
 
-def test_needs_a_request_or_check(capsys: pytest.CaptureFixture[str]) -> None:
+def test_needs_a_bundle_or_check(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="2"):
         main([])
-    assert "give a job request, or --check" in capsys.readouterr().err
+    assert "give a .ksong bundle or a folder of them, or --check" in capsys.readouterr().err

@@ -30,7 +30,7 @@ def problem() -> str | None:
             import_module(module)
         except Exception as err:  # ImportError, or a native library that will not load
             log.exception("cannot import %s", module)
-            return f"The AI worker cannot load {module.partition('.')[0]}: {err}."
+            return f"ai-separator cannot load {module.partition('.')[0]}: {err}."
     if not shutil.which("ffmpeg"):
         return "ffmpeg is not installed: install it (on a Mac, `brew install ffmpeg`)."
     encoders = subprocess.run(

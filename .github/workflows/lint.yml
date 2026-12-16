@@ -39,7 +39,7 @@ jobs:
           go.work ^go $go$
           apps/server/Dockerfile ^FROM oven/bun:$bun AS
           apps/server/Dockerfile ^FROM golang:$go-alpine AS
-          workers/ai-separator/Dockerfile ^FROM python:$python-slim
+          tools/ai-separator/Dockerfile ^FROM python:$python-slim
           .github/workflows/go.yml ^ +version: v${golangci%.*}$
           .github/workflows/desktop.yml ^ +version: v${golangci%.*}$
           EOF

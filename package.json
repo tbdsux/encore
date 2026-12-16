@@ -17,7 +17,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run test",
-    "worker:install": "sh scripts/worker-install.sh",
+    "separator:install": "sh scripts/ai-separator-install.sh",
     "prepare": "lefthook install"
   },
   "devDependencies": {
@@ -49,7 +49,7 @@
           "desktop",
           "apple",
           "android",
-          "ai-worker",
+          "ai-separator",
           "tooling",
           "ci",
           "deps",

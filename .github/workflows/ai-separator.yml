@@ -1,12 +1,12 @@
-# Optional AI separator worker (plan §11.3).
-name: AI worker
+# The standalone ai-separator CLI (tools/ai-separator).
+name: AI separator
 
 on:
   pull_request:
     paths: &paths
-      - .github/workflows/ai-worker.yml
-      - workers/ai-separator/**
-      # Tests check the job states and song id pattern against the protocol.
+      - .github/workflows/ai-separator.yml
+      - tools/ai-separator/**
+      # Tests validate the manifests they write against the protocol's schema.
       - packages/protocol/**
       - mise.toml
   push:
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: workers/ai-separator
+        working-directory: tools/ai-separator
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +43,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ steps.uv.outputs.version }}
-          working-directory: workers/ai-separator
+          working-directory: tools/ai-separator
           enable-cache: true
           cache-dependency-glob: uv.lock
       # No ML stack (`--extra separator`): tests mock the models. They do run ffmpeg.
