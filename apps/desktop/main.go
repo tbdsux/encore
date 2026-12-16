@@ -304,6 +304,9 @@ func main() {
 		Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
 		CacheDir: filepath.Join(dataDir, "audio"), Library: lib.Folder,
 		AI: runner, Catalog: songCatalog,
+		// This app's pages (mygo's origins on macOS and Linux, and on Windows) open the room
+		// socket on the LAN server below, another origin than theirs.
+		TrustedOrigins: []string{"mygo://localhost", "http://mygo.localhost"},
 	})
 	// Guests' phones reach the party room and the Remote over HTTP on the LAN, and this app's own
 	// pages open the room's WebSocket there: the mygo scheme carries no WebSockets. Their requests
