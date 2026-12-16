@@ -14,8 +14,8 @@ Create a **KaraFun-grade home & party karaoke experience** that anyone can self-
 
 ### Guiding Principles
 1. **Zero-Friction Guest Experience:** Friends scan a QR code on the TV/display, pick a nickname and avatar, and immediately browse, queue songs, adjust key/vocals, or join party quizzes—no app install or account creation required.
-2. **Hybrid (Server-Optional) by Design:** Every client works cleanly with local song bundles offline, while an optional self-hosted home server unlocks centralized storage, media fetching/caching, heavy AI stem processing, library sync, and streaming to thin TV/browser clients.
-3. **Two-Speed Content Philosophy ("Instant Play" + "Full Karaoke Upgrade"):** Never block a party waiting for AI. Any local song + `LRCLIB` lyrics or live online stream plays **within seconds**, while background processing upgrades saved songs into full 3-stem + pitch-scored `.ksong` bundles.
+2. **Hybrid (Server-Optional) by Design:** Every client works cleanly with local song bundles offline, while an optional self-hosted home server unlocks centralized storage, media fetching/caching, library sync, and streaming to thin TV/browser clients. Heavy AI stem processing runs in a separate offline CLI that upgrades song bundles in place.
+3. **Two-Speed Content Philosophy ("Instant Play" + "Full Karaoke Upgrade"):** Never block a party waiting for AI. Any local song + `LRCLIB` lyrics or live online stream plays **within seconds**, while the separate `ai-separator` CLI upgrades saved songs into full 3-stem + pitch-scored `.ksong` bundles in place, which the library picks up on its next scan.
 4. **Audio Clock Is King:** Real-time pitch shift, tempo scaling, 3-stem mixing, lyric sweeps, pitch bars, and optional background video all lock to a single master audio clock so nothing ever drifts.
 5. **Living-Room First, Multi-OS Everywhere:** Support pointer UI (Desktop/Web), touch UI (Mobile/Tablet), and 10-foot D-pad remote UX (Apple TV, Android TV, Fire TV) through a phased rollout that maximizes shared logic.
 
@@ -31,9 +31,9 @@ flowchart TD
         Local["Local Folder / Offline Cache (Standalone Mode)"]
         Server["Optional Home Server (Docker / PC / NAS)"]
         ExtAdapter["Optional External Media Adapter (User-Installed yt-dlp CLI)"]
-        AI["Optional AI Enhancement Worker (Stems & Pitch)"]
+        AI["Optional ai-separator CLI (Stems, Word Sync & Pitch)"]
         Server --> ExtAdapter
-        Server --> AI
+        AI -. "Upgrades .ksong Bundles in Place" .-> Local
     end
 
     subgraph Playback ["Stage / Playback Clients (App-Store Safe)"]
@@ -49,7 +49,7 @@ flowchart TD
 
     Local --> Desktop
     Local --> Mobile
-    Desktop -. "Optional Local yt-dlp & AI" .-> ExtAdapter
+    Desktop -. "Optional Local yt-dlp" .-> ExtAdapter
     Server --> Desktop
     Server --> WebPlayer
     Server --> Mobile
@@ -66,7 +66,7 @@ flowchart TD
   - On Desktop, an **embedded lightweight LAN server** automatically spins up when starting a Party Room, advertising over local Wi-Fi (`mDNS` + LAN IP QR code) so guests' phones connect directly to the laptop without internet access.
 - **Mode B — Home Server + Thin Clients (Full Living-Room Setup):**
   - Run a lightweight self-hosted server (Docker container or native binary on a home PC/NAS/Mac Mini).
-  - Handles watched-folder scanning, optional external URL search/stream/download adapters, `LRCLIB` lookups (and optional local offline `LRCLIB` mirror), background AI stem/pitch jobs, streaming to Smart TVs/Web browsers, and syncing offline bundles to phones/laptops.
+  - Handles watched-folder scanning, optional external URL search/stream/download adapters, `LRCLIB` lookups (and optional local offline `LRCLIB` mirror), picking up bundles the `ai-separator` CLI upgraded, streaming to Smart TVs/Web browsers, and syncing offline bundles to phones/laptops.
 
 ---
 
@@ -88,15 +88,15 @@ flowchart TD
     LocalFile --> FastBundle
 
     FastBundle --> InstantPlay["Playable Immediately Offline (Key & Tempo Shift Active)"]
-    FastBundle -. "Background Upgrade" .-> AIWorker["AI Stem Separation & Pitch Extraction"]
-    AIWorker --> FullBundle["Full .ksong Bundle (3 Vocal Sliders + Pitch Scoring + Quiz Stems)"]
+    FastBundle -. "ai-separator CLI, Run on the Library" .-> AITool["AI Stem Separation, Word Sync & Pitch Extraction"]
+    AITool --> FullBundle["Full .ksong Bundle (3 Vocal Sliders + Pitch Scoring + Quiz Stems)"]
 ```
 
 | Audio Mode | How It Works | Startup Time | Available Features |
 | :--- | :--- | :--- | :--- |
-| **1. Local Library & Legacy Karaoke** | Watched local folders (`MP3`, `FLAC`, `WAV`, `M4A`, `MP4`) and legacy karaoke files (`UltraStar .txt`, `MP3+CDG`, `MP4 + LRC/ASS`, `.kfn`). | Instant | Full offline playback, key/tempo shift, `LRCLIB`/sidecar lyrics, plus optional AI upgrade to 3 stems & pitch bars. |
+| **1. Local Library & Legacy Karaoke** | Watched local folders (`MP3`, `FLAC`, `WAV`, `M4A`, `MP4`) and legacy karaoke files (`UltraStar .txt`, `MP3+CDG`, `MP4 + LRC/ASS`, `.kfn`). | Instant | Full offline playback, key/tempo shift, `LRCLIB`/sidecar lyrics, plus optional 3 stems, word sync & pitch bars from the `ai-separator` CLI. |
 | **2. Online / Live Stream Mode** | Desktop app or Home Server delegates search/URL resolution to a user-installed `yt-dlp` binary, proxying the stream over LAN to any Stage client (Web, Desktop, Mobile, TV). | ~2–5 seconds | Instant playback for songs you don't own; works with either **burned-in karaoke videos** OR **regular music streams paired with `LRCLIB` lyrics**. Supports real-time key/tempo shift on proxied audio; no multi-stem vocal sliders until downloaded & processed. |
-| **3. Download for Offline Usage** | Host taps **"Save Offline"** (or enables **"Allow Guest Downloads"** for trusted parties—off for guests by default) to download audio + optional video via the Desktop/Server `yt-dlp` adapter into the local library, attach `LRCLIB` lyrics, and queue background AI stem separation & pitch extraction. | Download: ~5–15s<br>Full AI Upgrade: ~20–60s (GPU/Apple Silicon, runs when idle or on manual trigger) | Permanent local `.ksong` bundle, zero buffering, full 3-stem vocal sliders, pitch scoring, quiz mode, and one-tap sync to Mobile/Laptop for Wi-Fi-free trips. |
+| **3. Download for Offline Usage** | Host taps **"Save Offline"** (or enables **"Allow Guest Downloads"** for trusted parties—off for guests by default) to download audio + optional video via the Desktop/Server `yt-dlp` adapter into the local library and attach `LRCLIB` lyrics; running the `ai-separator` CLI on the library then adds stems, word sync & pitch. | Download: ~5–15s<br>Full AI Upgrade: a few minutes per song (GPU/Apple Silicon, whenever the user runs the CLI) | Permanent local `.ksong` bundle, zero buffering, full 3-stem vocal sliders, pitch scoring, quiz mode, and one-tap sync to Mobile/Laptop for Wi-Fi-free trips. |
 
 > [!IMPORTANT]
 > **Critical Multi-OS & App Store Compliance Boundary:**
@@ -119,7 +119,7 @@ Lyrics follow a fast, lightweight, zero-API-key fallback chain designed to work 
 3. **Priority 3 — Burned-In Karaoke Video Pass-Through:**
    - When playing an existing karaoke `MP4` or online karaoke video that **already renders lyrics inside the video frames**, the player detects/toggles **"Video Has Lyrics"** mode—hiding the app's text overlay so lyrics never double-render, while keeping the queue, QR remote, soundboard, and key/tempo controls active!
 4. **Priority 4 — Optional Future Plugins (Extensible Hook):**
-   - The lyrics layer exposes a clean plugin hook so contributors can later add optional AI forced alignment (upgrading line `.lrc` into millisecond word sweeps) or local Whisper transcription without bloating the core install.
+   - The lyrics layer exposes a clean plugin hook so contributors can later add local Whisper transcription without bloating the core install. AI forced alignment (upgrading line `.lrc` into millisecond word sweeps) already lives outside the app, in the `ai-separator` CLI.
 
 ### 3.3 Lyric Sync Tiers & Live Playback Mechanics
 
@@ -171,17 +171,22 @@ Every locally stored or offline-downloaded song is organized as a self-contained
 > [!TIP]
 > **Storage Efficiency:** Opus at 128–160 kbps keeps a full 3-stem 4-minute `.ksong` bundle around **8–12 MB** (excluding optional video)—so 500 offline karaoke tracks take ~5 GB on a laptop or phone.
 
-### 4.2 Optional Local AI Enhancement Pipeline (Smart Idle Queue + Manual Override)
-When a regular song is saved locally (from a folder or via the offline download adapter), it enters a **Smart Idle Queue**—automatically pausing heavy stem/pitch ML jobs while audio is playing or a Party Room is active (keeping playback stutter-free and laptop fans quiet mid-party) and resuming automatically when idle or overnight. The Host can also click **"Upgrade Now"** on any track to prioritize immediate processing on GPU / Apple Silicon:
+### 4.2 Optional Offline AI Enhancement CLI (`ai-separator`)
+AI enhancement runs outside the karaoke app, in a standalone command-line tool (`tools/ai-separator`) the user runs on their library—overnight, or before a party—so heavy ML never competes with playback and the app stays a lean karaoke player. `ai-separator ~/Music` walks the library's `.ksong` folder bundles one at a time on GPU / Apple Silicon, writes the results into each bundle and updates its manifest; the Desktop Hub / Home Server picks each upgraded bundle up on its next folder scan, with no import step:
 
 1. **2-Pass Open-Source Stem Separation:**
    - *Pass 1:* `BS-RoFormer` / `HTDemucs` separates `Instrumental` vs `Full Vocals`.
    - *Pass 2:* A karaoke vocal-split model (`Mel-Band-RoFormer Karaoke`) separates `Lead Vocals` vs `Backing Vocals / Harmonies` -> unlocks true 3-slider control.
-2. **Automatic Pitch-Scoring Extraction:**
+2. **Word-Level Lyric Alignment:**
+   - Forced alignment of the known line-synced lyrics against the vocal stems turns line timing into word sweeps; `--resync` aligns a song again after its lyrics or nudge change.
+3. **Automatic Pitch-Scoring Extraction:**
    - Runs an open-source pitch tracker (`RMVPE` / `FCPE` / `CREPE`) on the isolated `lead` stem to auto-generate target melody bars for SingStar/UltraStar-style scoring.
-3. **Offline Multi-Script Reading Aids:**
+
+In the app itself:
+
+1. **Offline Multi-Script Reading Aids:**
    - Local language libraries auto-generate toggleable Furigana/Romaji (Japanese), Romanization (Korean), and Pinyin (Chinese) from fetched lyrics—100% offline.
-4. **Lightweight Studio / Sync Editor:**
+2. **Lightweight Studio / Sync Editor:**
    - Built-in Web/Desktop tool to tap-sync plain lyrics, fine-tune offsets, tag **Duet Parts (`Singer A` / `Singer B` / `Both`)**, or swap artwork/video.
 
 ---
@@ -257,10 +262,10 @@ Themes decouple cleanly from playback via a **Stage Renderer Interface**:
 | :--- | :--- | :--- | :--- |
 | **Web / PWA** | **TanStack Start** (SPA mode + PWA Service Worker + TanStack Query `offlineFirst`) | Web Audio API + `AudioWorklet` + WASM DSP (Signalsmith Stretch / Rubber Band) | Guest QR Remote, Browser Player, Offline PWA (`OPFS`), Cast Receiver, Sync Editor, Instant TV Browser Stage (**Phase 1–2**). |
 | **Desktop** | **MyGo (`mygo.run`)** — pure Go (`CGO_ENABLED=0`) backend + system webview rendering the **same TanStack Start UI** with typed TS IPC | Shared Web Audio + `AudioWorklet` + WASM DSP inside webview (keeps MyGo 100% pure-Go / zero-CGO), optional native mic helper later | Living-Room Hub: local `.ksong` folders, native Dual-Screen (Controller + Borderless Stage windows), embedded LAN Party Room server, optional local `yt-dlp` adapter (**Phase 1–2**). |
-| **Self-Hosted Server** | **Separate Pure-Go Core Binary / Docker Image** (reusing the exact same Go packages as MyGo Desktop + embedding the static TanStack Start PWA build) | N/A (streams audio/video + manages metadata, `LRCLIB`, `yt-dlp`, sync, and rooms) | Always-on home NAS/PC hub, offline `LRCLIB` SQLite mirror, server-side `yt-dlp` adapter, coordinates optional Python AI Worker (**Phase 3**). |
+| **Self-Hosted Server** | **Separate Pure-Go Core Binary / Docker Image** (reusing the exact same Go packages as MyGo Desktop + embedding the static TanStack Start PWA build) | N/A (streams audio/video + manages metadata, `LRCLIB`, `yt-dlp`, sync, and rooms) | Always-on home NAS/PC hub, offline `LRCLIB` SQLite mirror, server-side `yt-dlp` adapter, serving bundles the optional `ai-separator` CLI upgraded (**Phase 3**). |
 | **Apple Native (Mobile + TV)** | **Swift + SwiftUI** (shared Swift core across **iOS, iPadOS, and Apple TV `tvOS`**) | Native `AVAudioEngine` (hardware-accelerated pitch/tempo + low-latency mic capture + C++ Signalsmith Stretch via Swift interop) | Portable offline `.ksong` player, native AirPlay, Phone-as-a-Mic (**Phase 3**), and dedicated 10-foot Apple TV app sharing ~80% Swift logic (**Phase 4**). |
 | **Android Native (Mobile + TV)** | **Kotlin + Jetpack Compose** (shared Kotlin core across **Android, Android TV / Google TV, and Fire TV**) | Native `Oboe` + C++ DSP via JNI/NDK | Portable offline `.ksong` player, native Google Cast, Phone-as-a-Mic (**Phase 3**), and dedicated 10-foot Android TV / Fire TV app sharing ~80% Kotlin logic (**Phase 4**). |
-| **Optional AI Worker** | **Python Worker Container / Local Sidecar** (`BS-RoFormer`, `Mel-Band-RoFormer Karaoke`, `RMVPE`) | Offline batch DSP/ML processing | Decoupled background job worker converting local/saved songs into 3-stem + pitch-scored `.ksong` bundles (**Phase 3**). |
+| **Optional ai-separator CLI** | **Python Command-Line Tool / Docker Image** (`BS-RoFormer`, `Mel-Band-RoFormer Karaoke`, MMS forced alignment, `RMVPE`) | Offline batch DSP/ML processing | Standalone tool the user runs on their library, upgrading `.ksong` bundles in place into 3-stem + word-synced + pitch-scored bundles; the core only reads the result (**Phase 3**). |
 
 ---
 
@@ -346,7 +351,7 @@ Instead of adopting an opinionated pre-styled UI kit, we build our own **owned, 
 
 1. **Content-Addressed Library Index:** The Desktop Hub / Home Server maintains a lightweight catalog index with version hashes per `.ksong` bundle (plus thumbnails and lyrics text so browsing works even offline).
 2. **One-Tap Offline Downloads (From Server OR Online Adapter):**
-   - **From Online Streams:** Tap **"Save Offline"** on Desktop/Server to cache an online track via `yt-dlp` + `LRCLIB` into a local `.ksong` bundle (with optional automatic background AI stem/pitch upgrade).
+   - **From Online Streams:** Tap **"Save Offline"** on Desktop/Server to cache an online track via `yt-dlp` + `LRCLIB` into a local `.ksong` bundle (stems and pitch come later from the `ai-separator` CLI).
    - **Device-to-Device Sync:** Download individual songs, playlists, or a **"Party Pack"** from your Home Server/Desktop to your phone, tablet, or travel laptop over LAN—choosing **"Audio + Lyrics Only" (~10 MB/song)** or **"Include Video"**.
 3. **Storage Engines by Platform:**
    - **Desktop / Mobile / TV:** Local filesystem bundle directory + local SQLite catalog index (plus optional offline `LRCLIB` SQLite mirror on Desktop/Server).
@@ -384,7 +389,7 @@ flowchart LR
 
 ### Phase 3 — Standalone Self-Hosted Go Server, AI 3-Stem/Pitch Pipeline, Offline Sync & Native Mobile
 - **Standalone Self-Hosted Go Server** (single binary + Docker image embedding the TanStack Start PWA, watched folders, optional offline `LRCLIB` SQLite mirror, server-side `yt-dlp` adapter, optional remote Admin Password/Token, and built-in **Sync & Duet Studio Editor**).
-- Background Python AI Enhancement Worker: 2-pass 3-stem separation (`instrumental`/`backing`/`lead`) + F0 pitch contour extraction upgrading saved tracks into full `.ksong` bundles.
+- Standalone Python `ai-separator` CLI: 2-pass 3-stem separation (`instrumental`/`backing`/`lead`), word-level lyric alignment and F0 pitch contour extraction, upgrading saved `.ksong` bundles in place.
 - Offline bundle sync & "Party Pack" downloads across Desktop, Web PWA (`OPFS`), and Mobile.
 - **Native Mobile Apps:** SwiftUI (`iOS`/`iPadOS` with `AVAudioEngine` + AirPlay) and Kotlin/Jetpack Compose (`Android` with `Oboe` + Google Cast).
 - Flexible Microphone Scoring Engine: Hardware USB/XLR mic capture, zero-echo Phone-as-a-Mic pitch telemetry, Latency Calibration Wizard, and the **Arcade Pitch-Bar** theme.
@@ -398,7 +403,7 @@ flowchart LR
 
 ## 11. Monorepo Folder Blueprint
 
-A **polyglot monorepo** keeps shared schemas, design tokens, the pure-Go backend core, the unified TanStack Start frontend, native Apple/Android clients, and the optional Python AI worker cleanly decoupled with strict one-way dependencies.
+A **polyglot monorepo** keeps shared schemas, design tokens, the pure-Go backend core, the unified TanStack Start frontend, native Apple/Android clients, and the optional Python `ai-separator` CLI cleanly decoupled with strict one-way dependencies.
 
 ### 11.1 Workspace Directory & Ownership Map
 
@@ -410,7 +415,6 @@ A **polyglot monorepo** keeps shared schemas, design tokens, the pure-Go backend
 | `core/lyrics/` | Go | Embedded ID3/Vorbis tag parser, sidecar `.lrc`/`.ass` parser, `LRCLIB` HTTP client, optional offline `LRCLIB` SQLite mirror, and reading-guide hooks. |
 | `core/sources/` | Go | Pluggable Media Source Connector interface, user-installed `yt-dlp` CLI adapter, TTL flat-search cache, HTTP stream proxy, and offline downloader. |
 | `core/party/` | Go | Party Room state machine, Fair Singer Rotation interleaver, ephemeral guest tokens, optional 4-digit Host PIN guard, WebSocket hub, and Party Quiz engine. |
-| `core/ai/` | Go | Smart Idle Queue scheduler (pauses during active playback/party rooms, resumes when idle or on "Upgrade Now") + HTTP/IPC client for the AI worker. |
 | `core/api/` | Go | Versioned `/api/v1` REST router, byte-range media streaming (`Range` headers), `/ws/room/:roomId` WebSocket handler, and `mDNS` LAN advertisement. |
 | `apps/server/` | **Go Binary + Docker** | Standalone self-hosted server wiring `core/*`, embedding the static `apps/web` SPA/PWA build, and adding optional remote Admin Token auth. |
 | `apps/desktop/` | **MyGo (`mygo.run`)** | Lightweight cross-platform Desktop app (macOS/Windows/Linux) importing `core/*`, managing dual windows (Controller + Borderless Stage), system tray, native folder pickers, and generated TypeScript IPC bindings. |
@@ -421,7 +425,7 @@ A **polyglot monorepo** keeps shared schemas, design tokens, the pure-Go backend
 | `packages/protocol/` | **OpenAPI + AsyncAPI + JSON Schemas** | Authoritative contracts for `.ksong` manifests, lyrics, pitch maps, REST endpoints, and WebSocket events—driving generated types for Go, TS, Swift, and Kotlin. |
 | `apps/apple/` | **Swift + SwiftUI (Xcode Workspace)** | Shared `KaraokeCore` Swift Package (API/WS client, `.ksong` store, `AVAudioEngine` DSP, AirPlay) powering both **iOS/iPadOS** and **Apple TV (`tvOS`)** app targets. |
 | `apps/android/` | **Kotlin + Jetpack Compose (Gradle)** | Shared `:core-karaoke` module (API/WS client, `.ksong` store, `Oboe`/C++ NDK DSP, Google Cast) powering both **Android Mobile** and **Android TV / Fire TV** targets. |
-| `workers/ai-separator/` | **Python (Docker / Local Sidecar)** | Optional decoupled ML worker executing 2-pass stem separation (`BS-RoFormer` + `Mel-Band-RoFormer Karaoke`) and F0 pitch extraction (`RMVPE`). |
+| `tools/ai-separator/` | **Python CLI (uv / Docker)** | Optional standalone tool run on the library: 2-pass stem separation (`BS-RoFormer` + `Mel-Band-RoFormer Karaoke`), word-level lyric alignment, and F0 pitch extraction (`RMVPE`), written into `.ksong` bundles in place. |
 
 ### 11.2 Clean One-Way Dependency Flow
 
@@ -441,7 +445,8 @@ flowchart TD
     WebApp -- "Embedded Static SPA Build" --> Server
     WebApp -- "System Webview + MyGo IPC" --> Desktop
 
-    GoCore -. "Optional Local Job API" .-> AIWorker["workers/ai-separator (Python ML)"]
+    Protocol --> AITool["tools/ai-separator (Python CLI)"]
+    AITool -. "Upgraded .ksong Bundles on Disk" .-> GoCore
     Server -. "REST + WebSocket + Byte-Range Streams" .-> NativeApps
     Desktop -. "Embedded LAN API" .-> NativeApps
 ```
@@ -452,10 +457,10 @@ Keeping everything in **one single monorepo** keeps schema, token, Go Core, and 
 
 | Concern | Monorepo Convention |
 | :--- | :--- |
-| **Path-Filtered CI Pipelines** | Separate workflows triggered strictly by changed paths: **Go Core/Server** (`core/**`, `apps/server/**`, `packages/protocol/**`), **Web & UI** (`apps/web/**`, `packages/ui/**`, `packages/audio-web/**`, `packages/tokens/**`), **MyGo Desktop** (`apps/desktop/**`, `core/**`, `apps/web/**`), **Apple Native** (`apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`), **Android Native** (`apps/android/**`, `packages/protocol/**`, `packages/tokens/**`), and **AI Worker** (`workers/ai-separator/**`). |
-| **Independent Prefixed Release Tags** | Each deployable artifact versions independently without forcing lockstep App Store releases: `server/vX.Y.Z`, `desktop/vX.Y.Z`, `ios/vX.Y.Z`, `tvos/vX.Y.Z`, `android/vX.Y.Z`, `ai-worker/vX.Y.Z` (all sharing a single `protocolVersion` compatibility check in `/api/v1/system/info`). |
+| **Path-Filtered CI Pipelines** | Separate workflows triggered strictly by changed paths: **Go Core/Server** (`core/**`, `apps/server/**`, `packages/protocol/**`), **Web & UI** (`apps/web/**`, `packages/ui/**`, `packages/audio-web/**`, `packages/tokens/**`), **MyGo Desktop** (`apps/desktop/**`, `core/**`, `apps/web/**`), **Apple Native** (`apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`), **Android Native** (`apps/android/**`, `packages/protocol/**`, `packages/tokens/**`), and **ai-separator CLI** (`tools/ai-separator/**`). |
+| **Independent Prefixed Release Tags** | Each deployable artifact versions independently without forcing lockstep App Store releases: `server/vX.Y.Z`, `desktop/vX.Y.Z`, `ios/vX.Y.Z`, `tvos/vX.Y.Z`, `android/vX.Y.Z`, `ai-separator/vX.Y.Z` (all sharing a single `protocolVersion` compatibility check in `/api/v1/system/info`). |
 | **Tooling Hygiene** | Root workspace tooling manages JS/TS (`bun` / `pnpm` workspaces for `apps/web` + `packages/*`) alongside a root `go.work` linking `core`, `apps/server`, and `apps/desktop`; never commit ML model weights or large sample audio to git (AI models download at runtime/container start). |
-| **Clean Future Escape Hatch** | Because `apps/apple`, `apps/android`, and `workers/ai-separator` communicate solely through versioned HTTP/WebSocket contracts (`packages/protocol`), any of them can be cleanly split out later if contributor scale ever warrants it. |
+| **Clean Future Escape Hatch** | Because `apps/apple` and `apps/android` communicate solely through versioned HTTP/WebSocket contracts, and `tools/ai-separator` solely through the `.ksong` format (both in `packages/protocol`), any of them can be cleanly split out later if contributor scale ever warrants it. |
 
 ---
 
@@ -510,7 +515,7 @@ Each `.ksong` track lives as either a local directory (`<song-id>.ksong/`) or an
 | `playlists` & `playlist_items` | User playlists and offline "Party Packs" with ordered tracks. |
 | `singer_profiles` | Optional passwordless household avatars storing preferred `keyShift` per song, favorite song IDs, and high scores. |
 | `sing_history` | Chronological log of performed tracks, singer names, key used, and scores (powers *Most Sung Here* collection). |
-| `jobs` | Unified persistent queue for `offline_download` (`yt-dlp`) and `ai_upgrade` (Smart Idle Queue state: `queued`, `paused_party_active`, `running`, `done`, `failed`). |
+| `jobs` | Persistent queue for `offline_download` (`yt-dlp`) fetches (`queued`, `running`, `done`, `failed`, `cancelled`); stems and word sync run outside the app, in the `ai-separator` CLI. |
 | `device_calibration` | Saved per-output-device `audioToVisualMs` and `micToAudioMs` offsets from the Latency Calibration Wizard. |
 
 ---
@@ -523,11 +528,11 @@ All clients (TanStack Start Web/PWA, MyGo Desktop, Native SwiftUI iOS/tvOS, Nati
 
 | Domain | Endpoints | Key Details |
 | :--- | :--- | :--- |
-| **System & Auth** | `GET /system/info`<br>`POST /auth/host-pin`<br>`POST /auth/admin-token` | Reports server capabilities (`ytDlpAvailable`, `aiWorkerOnline`, `lrclibMirrorReady`, `hostPinEnabled`, `guestDownloadsAllowed`). `host-pin` exchanges the 4-digit PIN for a short-lived signed host token when enabled. |
+| **System & Auth** | `GET /system/info`<br>`POST /auth/host-pin`<br>`POST /auth/admin-token` | Reports server capabilities (`ytDlpAvailable`, `lrclibMirrorReady`, `hostPinEnabled`, `guestDownloadsAllowed`). `host-pin` exchanges the 4-digit PIN for a short-lived signed host token when enabled. |
 | **Unified Search & Library** | `GET /songs/search` (`q`, `scope=local\|online`, `onlineMode=karaoke\|original`, filters)<br>`GET /songs/:id`<br>`GET /songs/:id/lyrics`<br>`PATCH /songs/:id/offset`<br>`DELETE /songs/:id` | Instant local `FTS5` search + cached `yt-dlp` flat search (defaults to `karaoke`, toggleable to `original` with `LRCLIB` badge preview). `PATCH offset` saves live `±ms` lyric nudges back to the manifest. |
 | **Media Streaming** | `GET /songs/:id/stream/:asset` (`instrumental`, `backing`, `lead`, `base`, `video`, `cover`)<br>`GET /live/proxy/:streamToken` | Full HTTP `Range` byte-range streaming for instant seeking across Web, Swift `AVAudioEngine`, and Android `Oboe`. `live/proxy` streams resolved online media cleanly over LAN to Stage clients. |
 | **Offline Sync** | `POST /sync/diff`<br>`GET /songs/:id/bundle.ksong` | Client posts local `{ songId: manifestHash }` map; server returns only new/changed songs and missing asset hashes for efficient LAN/offline syncing. |
-| **Downloads & AI Jobs** | `POST /downloads` (online URL/id → Save Offline)<br>`GET /jobs`<br>`POST /jobs/ai/:songId/upgrade-now`<br>`PATCH /jobs/ai/policy` | `POST /downloads` enforces the **Host-Controlled Guest Download Toggle**. AI policy controls Smart Idle Queue pause/resume and manual "Upgrade Now" overrides. |
+| **Downloads & Jobs** | `POST /downloads` (online URL/id → Save Offline)<br>`GET /jobs` | `POST /downloads` enforces the **Host-Controlled Guest Download Toggle**. `GET /jobs` lists the fetch queue. |
 | **Party Rooms & Profiles** | `POST /rooms` / `GET /rooms/active`<br>`POST /rooms/:roomId/join`<br>`PATCH /rooms/:roomId/settings`<br>`GET/POST /profiles` | `join` takes `{ nickname, avatar }` (zero login!) and returns an ephemeral guest token + room join info. `settings` toggles Fair Rotation, Host PIN, Allow Guest Downloads, and Active Stage Theme. |
 
 ### 13.2 Real-Time WebSocket Party Protocol (`/ws/room/:roomId`)
@@ -570,7 +575,7 @@ sequenceDiagram
 | `playback.state` | Authoritative playback clock (`status`, `songId`, `mediaPosMs`, `serverTimestampMs`, `tempo`, `keyShift`, `stemGains`, `lyricOffsetMs`, `theme`, `rubyGuide`) keeping Stage windows, Cast receivers, and controllers tightly synced. |
 | `mic.clock_pong` & `score.live_update` | Clock sync reply + real-time singer pitch trail, phrase accuracy (`Perfect`, `Great`, `Miss`), combo multiplier, and cumulative score. |
 | `party.reaction_broadcast` & `party.sfx_play` | Triggers floating reactions and audio SFX on the Stage display. |
-| `download.progress` & `ai.job_status` | Live download percentage and Smart Idle Queue status indicators on Host Controller (and requester's phone). |
+| `download.progress` | Live download percentage on the Host Controller (and requester's phone). |
 | `quiz.round_start` / `quiz.round_reveal` / `quiz.leaderboard` | Drives synchronized Jackbox-style trivia rounds across TV and phones. |
 
 ### 13.3 Wi-Fi Clock Sync & Reconnect Resilience
