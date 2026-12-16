@@ -82,6 +82,11 @@ var migrations = []string{
 		id    TEXT PRIMARY KEY,
 		title TEXT NOT NULL UNIQUE COLLATE NOCASE
 	);`,
+	// 7: server settings that outlive a restart, such as the party room's host PIN.
+	`CREATE TABLE settings (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }
 
 // Open opens the SQLite database at path, creating the file and its tables if they do not exist
