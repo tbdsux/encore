@@ -13,6 +13,12 @@ info:
     arrives had a token the room doesn't know (the server restarted, say), so the client joins
     again. Commands a client may not run are dropped. Media times are original unstretched
     milliseconds; enum values are lowercase except singer slots `A` / `B`.
+
+    The hub refuses (403) a handshake from another site's page: it takes one from its own pages,
+    the desktop app's, or a client that sends no `Origin` (plan §13.2). Host-only commands
+    (`next`, removing or reordering other people's requests, `playback.state`) need a host's
+    token. With the Host PIN on only `createRoom` with a host token makes a host, and a new PIN
+    makes the room's other hosts guests, which the next `room.snapshot` shows.
   license:
     name: MIT
 defaultContentType: application/json

@@ -29,7 +29,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Exchange the 4-digit Host PIN for a short-lived signed host token. */
+        /**
+         * Exchange the 4-digit Host PIN for a short-lived signed host token.
+         * @description A token lasts 24 hours and outlives server restarts; send a current one as the bearer
+         *     token, without a PIN, to renew it. A PIN sent is always checked. A new PIN, or turning the
+         *     PIN off, ends every earlier token. With the PIN off, anyone gets a token. Five wrong PINs within a minute lock the
+         *     asking address out for five minutes (429, with Retry-After).
+         */
         post: operations["createHostToken"];
         delete?: never;
         options?: never;
@@ -339,7 +345,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Save an online track offline. Guests need the host's Allow Guest Downloads toggle.
+         * Save an online track offline. With the Host PIN on, guests need the room's Allow Guest Downloads.
          * @description The track is saved into the music folder as a `.ksong` bundle with its LRCLIB lyrics. Until the job queue exists the server answers once the song is saved, with a `done` job naming the new song. A track already saved is not downloaded again.
          */
         post: operations["createDownload"];
@@ -723,9 +729,13 @@ export interface paths {
         put?: never;
         /**
          * Start the party room as its host, or join the active one as a host.
-         * @description A hub runs one room at a time. The token is a host's: it lets the WebSocket reorder or
-         *     remove any request, skip songs and send the playback clock. Until the Host PIN exists,
-         *     any device that asks becomes a host (plan §8.3, PIN off).
+         * @description A hub runs one room at a time. The guest token is a host's: it lets the WebSocket reorder
+         *     or remove any request, skip songs and send the playback clock. The session also holds a
+         *     host token for the routes only the host may call. With the Host PIN off any device that
+         *     asks becomes a host (plan §8.3); with it on, send a host token from `createHostToken` as
+         *     the bearer token, else 403. A guest becoming host sends its guest token and stays the same
+         *     guest, its requests still its own; a new host names itself with a profile, or is the
+         *     Controller's "Host" without one.
          */
         post: operations["createRoom"];
         delete?: never;
@@ -786,7 +796,10 @@ export interface paths {
         head?: never;
         /**
          * Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only).
-         * @description Needs the host token from `createRoom`. Turning the Host PIN on is refused until it exists.
+         * @description Needs a host's guest token (from `createRoom`) as the bearer token. `hostPin` turns the
+         *     Host PIN on or changes it; `hostPinEnabled: false` turns it off. A new PIN ends every
+         *     earlier host token, the caller's too (get a new one from `createHostToken`), and makes
+         *     every other host of the room a guest until they host again with the PIN.
          */
         patch: operations["updateRoomSettings"];
         trace?: never;
@@ -848,8 +861,9 @@ export interface components {
             /** @description A music folder is set and reachable. */
             musicFolder?: boolean;
         };
+        /** @description The PIN; none to renew the host token sent as the bearer token. */
         HostPinRequest: {
-            pin: components["schemas"]["HostPin"];
+            pin?: components["schemas"]["HostPin"];
         };
         HostPin: string;
         AdminTokenRequest: {
@@ -1140,11 +1154,20 @@ export interface components {
             nickname: string;
             avatar: components["schemas"]["Avatar"];
         };
+        /** @description Who hosts (`createRoom`). Every field is optional. */
+        HostRequest: {
+            nickname?: string;
+            avatar?: components["schemas"]["Avatar"];
+            /** @description A guest of the room becoming host; the profile is then ignored. */
+            guestToken?: string;
+        };
         JoinResponse: {
             guestId: string;
             /** @description Ephemeral token; also used to reconnect the room WebSocket. */
             guestToken: string;
             room: components["schemas"]["Room"];
+            /** @description A host's session only (`createRoom`). */
+            hostToken?: components["schemas"]["AuthToken"];
         };
         Profile: {
             id: string;
@@ -1468,6 +1491,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthToken"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description Not the host PIN. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many wrong PINs from this address. */
+            429: {
+                headers: {
+                    /** @description Seconds until this address may guess again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2403,7 +2447,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HostRequest"];
+            };
+        };
         responses: {
             /** @description The active room, joined as a host. */
             200: {

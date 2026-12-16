@@ -10,6 +10,16 @@ info:
     Auth is optional on a LAN (plan §8.3): guests send the token from `joinRoom`, host-only
     operations need a host token once the Host PIN is enabled, and an admin token is required only
     when the server is exposed beyond the LAN.
+
+    With the Host PIN on, every request that changes the library or the server (any method but
+    GET, HEAD and OPTIONS) needs a host token as its bearer token, from `createHostToken` or
+    `createRoom`, else 403. The room's own routes (`createHostToken`, `createRoom`, `joinRoom`,
+    `updateRoomSettings`) check their callers themselves, and `createDownload` is open to guests
+    while the room allows guest downloads. With the PIN off, anyone on the LAN may do anything.
+
+    Same site (plan §13.2): a browser request that changes something, and the room WebSocket's
+    handshake, must come from this server's own pages (or the desktop app's), else 403. Requests
+    with no `Origin` header, from native apps and tools, are let through.
   license:
     name: MIT
     identifier: MIT
@@ -47,6 +57,11 @@ paths:
       operationId: createHostToken
       tags: [system]
       summary: Exchange the 4-digit Host PIN for a short-lived signed host token.
+      description: |
+        A token lasts 24 hours and outlives server restarts; send a current one as the bearer
+        token, without a PIN, to renew it. A PIN sent is always checked. A new PIN, or turning the
+        PIN off, ends every earlier token. With the PIN off, anyone gets a token. Five wrong PINs within a minute lock the
+        asking address out for five minutes (429, with Retry-After).
       requestBody:
         required: true
         content:
@@ -58,6 +73,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthToken' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403':
+          description: Not the host PIN.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: Too many wrong PINs from this address.
+          headers:
+            Retry-After:
+              description: Seconds until this address may guess again.
+              schema: { type: integer }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
   /auth/admin-token:
@@ -359,7 +389,7 @@ paths:
     post:
       operationId: createDownload
       tags: [jobs]
-      summary: Save an online track offline. Guests need the host's Allow Guest Downloads toggle.
+      summary: Save an online track offline. With the Host PIN on, guests need the room's Allow Guest Downloads.
       description: The track is saved into the music folder as a `.ksong` bundle with its LRCLIB lyrics. Until the job queue exists the server answers once the song is saved, with a `done` job naming the new song. A track already saved is not downloaded again.
       requestBody:
         required: true
@@ -764,9 +794,18 @@ paths:
       tags: [rooms]
       summary: Start the party room as its host, or join the active one as a host.
       description: |
-        A hub runs one room at a time. The token is a host's: it lets the WebSocket reorder or
-        remove any request, skip songs and send the playback clock. Until the Host PIN exists,
-        any device that asks becomes a host (plan §8.3, PIN off).
+        A hub runs one room at a time. The guest token is a host's: it lets the WebSocket reorder
+        or remove any request, skip songs and send the playback clock. The session also holds a
+        host token for the routes only the host may call. With the Host PIN off any device that
+        asks becomes a host (plan §8.3); with it on, send a host token from `createHostToken` as
+        the bearer token, else 403. A guest becoming host sends its guest token and stays the same
+        guest, its requests still its own; a new host names itself with a profile, or is the
+        Controller's "Host" without one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HostRequest' }
       responses:
         '201':
           description: The new room, joined as its host.
@@ -822,7 +861,11 @@ paths:
       operationId: updateRoomSettings
       tags: [rooms]
       summary: Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only).
-      description: Needs the host token from `createRoom`. Turning the Host PIN on is refused until it exists.
+      description: |
+        Needs a host's guest token (from `createRoom`) as the bearer token. `hostPin` turns the
+        Host PIN on or changes it; `hostPinEnabled: false` turns it off. A new PIN ends every
+        earlier host token, the caller's too (get a new one from `createHostToken`), and makes
+        every other host of the room a guest until they host again with the PIN.
       requestBody:
         required: true
         content:
@@ -965,7 +1008,7 @@ components:
     HostPinRequest:
       type: object
       additionalProperties: false
-      required: [pin]
+      description: The PIN; none to renew the host token sent as the bearer token.
       properties:
         pin: { $ref: '#/components/schemas/HostPin' }
     HostPin: { type: string, pattern: '^[0-9]{4}$' }
@@ -1408,6 +1451,17 @@ components:
         nickname: { type: string, minLength: 1, maxLength: 32 }
         avatar: { $ref: '#/components/schemas/Avatar' }
 
+    HostRequest:
+      type: object
+      additionalProperties: false
+      description: Who hosts (`createRoom`). Every field is optional.
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 32 }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+        guestToken:
+          type: string
+          description: A guest of the room becoming host; the profile is then ignored.
+
     JoinResponse:
       type: object
       additionalProperties: false
@@ -1420,6 +1474,9 @@ components:
             description: 'Ephemeral token; also used to reconnect the room WebSocket.',
           }
         room: { $ref: '#/components/schemas/Room' }
+        hostToken:
+          $ref: '#/components/schemas/AuthToken'
+          description: A host's session only (`createRoom`).
 
     Profile:
       type: object
