@@ -12,6 +12,7 @@ import lyricsSchema from '../schemas/lyrics.schema.json';
 import manifestSchema from '../schemas/manifest.schema.json';
 import pitchSchema from '../schemas/pitch.schema.json';
 import aiUpgradeDone from '../testdata/ai-upgrade-done.json';
+import roomSnapshot from '../testdata/room-snapshot.json';
 import { PROTOCOL_VERSION } from './index';
 
 const root = `${import.meta.dir}/..`;
@@ -84,6 +85,18 @@ describe('API specs', () => {
     const problems = diagnostics.filter((d) => d.severity <= DiagnosticSeverity.Warning);
     expect(problems.map((d) => `${d.path.join('.')}: ${d.message}`)).toEqual([]);
     expect(document?.info().version().split('.')[0]).toBe(String(PROTOCOL_VERSION));
+  });
+
+  test('room-snapshot testdata, written by core/party, is a RoomSnapshot', async () => {
+    const { document } = await fromFile(new Parser(), `${root}/asyncapi.yaml`).parse();
+    const schema = document?.components().schemas().get('RoomSnapshot')?.json();
+    // The parser marks each schema with x-parser-* keys, which strict mode would refuse.
+    const check = new Ajv2020({ allErrors: true, strict: false });
+    addFormats(check);
+    const isSnapshot = check.compile(schema ?? false); // no RoomSnapshot schema rejects the file
+    isSnapshot(roomSnapshot);
+    expect(isSnapshot.errors ?? []).toEqual([]);
+    expect(roomSnapshot.current?.id).toBe('q3');
   });
 
   test('ai-upgrade-done testdata is a done Job', async () => {

@@ -721,6 +721,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Start the party room as its host, or join the active one as a host.
+         * @description A hub runs one room at a time. The token is a host's: it lets the WebSocket reorder or
+         *     remove any request, skip songs and send the playback clock. Until the Host PIN exists,
+         *     any device that asks becomes a host (plan §8.3, PIN off).
+         */
         post: operations["createRoom"];
         delete?: never;
         options?: never;
@@ -778,7 +784,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only). */
+        /**
+         * Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only).
+         * @description Needs the host token from `createRoom`. Turning the Host PIN on is refused until it exists.
+         */
         patch: operations["updateRoomSettings"];
         trace?: never;
     };
@@ -2396,13 +2405,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description New party room. */
+            /** @description The active room, joined as a host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinResponse"];
+                };
+            };
+            /** @description The new room, joined as its host. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Room"];
+                    "application/json": components["schemas"]["JoinResponse"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2426,6 +2444,7 @@ export interface operations {
                     "application/json": components["schemas"]["Room"];
                 };
             };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

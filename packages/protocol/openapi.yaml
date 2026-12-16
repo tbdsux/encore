@@ -762,12 +762,22 @@ paths:
     post:
       operationId: createRoom
       tags: [rooms]
+      summary: Start the party room as its host, or join the active one as a host.
+      description: |
+        A hub runs one room at a time. The token is a host's: it lets the WebSocket reorder or
+        remove any request, skip songs and send the playback clock. Until the Host PIN exists,
+        any device that asks becomes a host (plan §8.3, PIN off).
       responses:
         '201':
-          description: New party room.
+          description: The new room, joined as its host.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Room' }
+              schema: { $ref: '#/components/schemas/JoinResponse' }
+        '200':
+          description: The active room, joined as a host.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JoinResponse' }
         default: { $ref: '#/components/responses/Problem' }
 
   /rooms/active:
@@ -780,6 +790,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Room' }
+        '404': { $ref: '#/components/responses/Problem' } # no room yet: the host starts one
         default: { $ref: '#/components/responses/Problem' }
 
   /rooms/{roomId}/join:
@@ -811,6 +822,7 @@ paths:
       operationId: updateRoomSettings
       tags: [rooms]
       summary: Toggle Fair Rotation, Host PIN, Allow Guest Downloads and the Stage theme (host only).
+      description: Needs the host token from `createRoom`. Turning the Host PIN on is refused until it exists.
       requestBody:
         required: true
         content:

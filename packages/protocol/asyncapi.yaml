@@ -9,8 +9,10 @@ info:
 
     Every frame is a JSON text message `{ "type": <message name>, "payload": <message payload> }`,
     e.g. `{ "type": "queue.add", "payload": { "sourceType": "local", "songId": "..." } }`.
-    On connect or reconnect the hub first sends `room.snapshot`. Media times are original
-    unstretched milliseconds; enum values are lowercase except singer slots `A` / `B`.
+    On connect or reconnect the hub first sends `room.snapshot`; a socket that closes before one
+    arrives had a token the room doesn't know (the server restarted, say), so the client joins
+    again. Commands a client may not run are dropped. Media times are original unstretched
+    milliseconds; enum values are lowercase except singer slots `A` / `B`.
   license:
     name: MIT
 defaultContentType: application/json
@@ -136,6 +138,7 @@ components:
     playbackCommand:
       name: playback.command
       summary: Transport and live-mix control. Host always; the active singer for key/tempo/stems/offset when Singer Self-Control is on.
+      description: The hub runs `next` from the host (the next request starts, or nothing when the queue is empty); the other actions are not relayed yet.
       payload: { $ref: '#/components/schemas/PlaybackCommand' }
     partyReaction:
       name: party.reaction
@@ -192,13 +195,18 @@ components:
     # Both directions
     playbackState:
       name: playback.state
-      summary: Authoritative playback clock. Sent by the Stage, rebroadcast by the hub to every client.
+      summary: Authoritative playback clock.
+      description: |
+        Sent by the host's Controller, the device playing the audio; the hub stamps
+        `serverTimestampMs` with its own clock and `theme` with the room's `stageTheme`, then sends
+        it to every other client. The hub sends it too when the song changes, and moves
+        `mediaPosMs` on to the moment it sends, so a client runs the clock from arrival.
       payload: { $ref: '#/components/schemas/PlaybackState' }
 
     # Hub → client events
     roomSnapshot:
       name: room.snapshot
-      summary: Full state, sent on connect and reconnect.
+      summary: Full state, sent on connect and reconnect, and to everyone when a guest joins or the settings change.
       payload: { $ref: '#/components/schemas/RoomSnapshot' }
     queueUpdated:
       name: queue.updated
@@ -206,13 +214,14 @@ components:
       payload:
         type: object
         additionalProperties: false
-        required: [items, nextUp]
+        required: [items, nextUp, current]
         properties:
           items: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
           nextUp:
             oneOf:
               - $ref: '#/components/schemas/QueueItem'
               - type: 'null'
+          current: { $ref: '#/components/schemas/CurrentItem' }
     micClockPong:
       name: mic.clock_pong
       summary: Clock sync reply.
@@ -388,6 +397,12 @@ components:
         keyShift: { $ref: '#/components/schemas/KeyShift' }
         vocalPreset: { $ref: '#/components/schemas/VocalPreset' }
 
+    CurrentItem:
+      description: The request being sung now, out of the queue; null when nothing is.
+      oneOf:
+        - $ref: '#/components/schemas/QueueItem'
+        - type: 'null'
+
     StemGains:
       description: Linear gain per stem.
       type: object
@@ -486,10 +501,11 @@ components:
     RoomSnapshot:
       type: object
       additionalProperties: false
-      required: [roomId, settings, guests, queue, playback]
+      required: [roomId, settings, guests, queue, current, playback]
       properties:
         roomId: { type: string }
         settings: { $ref: './openapi.yaml#/components/schemas/RoomSettings' }
         guests: { type: array, items: { $ref: '#/components/schemas/Guest' } }
         queue: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
+        current: { $ref: '#/components/schemas/CurrentItem' }
         playback: { $ref: '#/components/schemas/PlaybackState' }

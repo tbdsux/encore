@@ -1,0 +1,75 @@
+{
+  "roomId": "r1",
+  "settings": {
+    "fairRotation": true,
+    "hostPinEnabled": false,
+    "allowGuestDownloads": false,
+    "stageTheme": "lyrics_first"
+  },
+  "guests": [
+    {
+      "id": "g1",
+      "nickname": "Host",
+      "avatar": {
+        "emoji": "🎤",
+        "color": "#f6c159"
+      },
+      "deviceRole": "host"
+    },
+    {
+      "id": "g2",
+      "nickname": "Ada",
+      "avatar": {
+        "emoji": "🦊",
+        "color": "#fa8746"
+      },
+      "deviceRole": "guest"
+    }
+  ],
+  "queue": [
+    {
+      "id": "q4",
+      "guestId": "g2",
+      "singerName": "Ada",
+      "sourceType": "online_live",
+      "onlineCandidate": {
+        "id": "dQw4w9WgXcQ",
+        "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "title": "Live One",
+        "channel": "Chan",
+        "durationMs": 200000
+      },
+      "title": "Live One",
+      "artist": "Chan",
+      "keyShift": -2,
+      "vocalPreset": "full_backing"
+    }
+  ],
+  "current": {
+    "id": "q3",
+    "guestId": "g2",
+    "singerName": "Ada",
+    "sourceType": "local",
+    "songId": "s1",
+    "title": "Song s1",
+    "artist": "Artist",
+    "keyShift": 0,
+    "vocalPreset": "full_backing"
+  },
+  "playback": {
+    "status": "playing",
+    "songId": "s1",
+    "mediaPosMs": 1500,
+    "serverTimestampMs": 1000000,
+    "tempo": 1,
+    "keyShift": 0,
+    "stemGains": {
+      "instrumental": 1,
+      "backing": 1,
+      "lead": 1
+    },
+    "lyricOffsetMs": 0,
+    "theme": "lyrics_first",
+    "rubyGuide": null
+  }
+}
