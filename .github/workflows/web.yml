@@ -1,4 +1,4 @@
-# Web app and JS/TS packages (plan §11.3).
+# Web app, docs site and JS/TS packages (plan §11.3).
 name: Web
 
 on:
@@ -6,6 +6,7 @@ on:
     paths: &paths
       - .github/workflows/web.yml
       - apps/web/**
+      - apps/docs/**
       - packages/**
       - package.json
       - bun.lock
@@ -47,7 +48,7 @@ jobs:
       - name: Test
         run: bun run test --filter=./apps/web --filter='./packages/*'
       - name: Build
-        run: bun run build --filter=./apps/web --filter='./packages/*'
+        run: bun run build --filter=./apps/web --filter=./apps/docs --filter='./packages/*'
       # The build regenerates the route tree; `generate` rewrites protocol and token output.
       - name: Generated files are up to date
         run: |

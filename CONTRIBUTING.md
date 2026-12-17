@@ -67,7 +67,7 @@ bun run build        # build everything, cached by Turborepo
 bun run dev          # web app on :3000 and Go server on :8080
 ```
 
-Narrow any Turborepo task with `--filter`, e.g. `bun run test --filter=@encore/ui`. Without Go installed, run the steps as CI does: `bun run format:check`, then `lint`, `typecheck`, `test` and `build`, each with `--filter=./apps/web --filter='./packages/*'`.
+Narrow any Turborepo task with `--filter`, e.g. `bun run test --filter=@encore/ui`. Without Go installed, run the steps as CI does: `bun run format:check`, then `lint`, `typecheck`, `test` and `build`, each with `--filter=./apps/web --filter='./packages/*'` (and `build` with `--filter=./apps/docs` too).
 
 ### Go
 
@@ -172,16 +172,16 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 3. Open a PR against `main` and fill in the template.
 4. CI runs only the workflows whose paths changed (plan §11.3); all must pass before merge.
 
-| Workflow           | Runs when these change                                                                                                       | What it runs                                                                                                                |
-| :----------------- | :--------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| `lint.yml`         | every PR and push to `main`                                                                                                  | oxfmt check and oxlint over the whole repository; toolchain pins (`package.json`, `go.work`, Dockerfiles) match `mise.toml` |
-| `web.yml`          | `apps/web/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`)                | Typecheck, tests, build, generated-files check (Linux)                                                                      |
-| `go.yml`           | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`                                             | golangci-lint, `go test`, `go build` for `core` and `apps/server` (Linux)                                                   |
-| `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore` | Server Docker image, which embeds the web build (Linux)                                                                     |
-| `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`           | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
-| `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
-| `ai-separator.yml` | `tools/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                                 | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
-| `commits.yml`      | every PR                                                                                                                     | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
+| Workflow           | Runs when these change                                                                                                        | What it runs                                                                                                                |
+| :----------------- | :---------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `lint.yml`         | every PR and push to `main`                                                                                                   | oxfmt check and oxlint over the whole repository; toolchain pins (`package.json`, `go.work`, Dockerfiles) match `mise.toml` |
+| `web.yml`          | `apps/web/**`, `apps/docs/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`) | Typecheck, tests, build (docs site too), generated-files check (Linux)                                                      |
+| `go.yml`           | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`                                              | golangci-lint, `go test`, `go build` for `core` and `apps/server` (Linux)                                                   |
+| `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore`  | Server Docker image, which embeds the web build (Linux)                                                                     |
+| `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`            | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
+| `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
+| `ai-separator.yml` | `tools/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                                  | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
+| `commits.yml`      | every PR                                                                                                                      | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 
 Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml` and `lint.yml`.
 
