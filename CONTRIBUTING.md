@@ -32,6 +32,7 @@ Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, the `go` 
 | `packages/ui/`        | Bun (React, Tailwind) | `web.yml`                    |
 | `packages/audio-web/` | Bun (TypeScript)      | `web.yml`                    |
 | `apps/web/`           | Bun (TanStack Start)  | `web.yml`                    |
+| `apps/docs/`          | Bun (Astro Starlight) | `web.yml`                    |
 | `core/`               | Go                    | `go.yml`                     |
 | `apps/server/`        | Go + Docker           | `go.yml`, `server-image.yml` |
 | `apps/desktop/`       | Go (MyGo) + Bun       | `desktop.yml`                |
@@ -44,7 +45,7 @@ Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, the `go` 
 Dependencies flow one way (plan §11.2). Never add an import against the arrows:
 
 - `packages/protocol` and `packages/tokens` are the roots: they depend on nothing in the repo.
-- `packages/ui` builds on `packages/tokens`; `apps/web` on `protocol`, `tokens`, `ui` and `audio-web`.
+- `packages/ui` builds on `packages/tokens`; `apps/web` on `protocol`, `tokens`, `ui` and `audio-web`; `apps/docs` on `tokens` only.
 - `core/` builds on `packages/protocol` only (its contracts and fixtures).
 - `apps/server` and `apps/desktop` wire `core/` and embed the `apps/web` build. Nothing imports from an app.
 - `apps/apple` and `apps/android` use only `packages/protocol` (and `packages/tokens` for native UI). They reach the core over HTTP and WebSocket, never by importing its code, so each could later move to its own repository.

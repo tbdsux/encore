@@ -1,8 +1,15 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/docs/src/assets/logo-dark.svg">
+    <img src="apps/docs/src/assets/logo-light.svg" alt="" width="96" height="96">
+  </picture>
+</p>
+
 # Encore
 
 A self-hosted, open-source karaoke ecosystem: one pure-Go core, one web UI, and native apps for phones and TVs, all playing an open `.ksong` song format.
 
-The full architecture lives in [plan.md](plan.md).
+The full architecture lives in [plan.md](plan.md); the user guides live in the docs site, [apps/docs](apps/docs/src/content/docs) (`bun run --cwd apps/docs dev`).
 
 ## Layout
 
@@ -20,6 +27,7 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 | `apps/web/`           | TanStack Start (SPA + PWA)         | The single React frontend: player, guest remote, stage, editor        | 1     |
 | `apps/desktop/`       | MyGo                               | Desktop hub wrapping `core/*` and `apps/web`                          | 1     |
 | `apps/server/`        | Go binary + Docker                 | Standalone self-hosted server embedding the web build                 | 3     |
+| `apps/docs/`          | Astro + Starlight                  | Documentation site, themed from `packages/tokens`                     | 1     |
 | `apps/apple/`         | Swift + SwiftUI                    | iOS/iPadOS (phase 3) and tvOS (phase 4) on the `KaraokeCore` package  | 3–4   |
 | `apps/android/`       | Kotlin + Jetpack Compose           | Android (phase 3) and Android TV / Fire TV (phase 4), planned only    | 3–4   |
 | `packages/protocol/`  | OpenAPI + AsyncAPI + JSON Schema   | `.ksong`, REST and WebSocket contracts; source for generated types    | 1     |
@@ -28,7 +36,7 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 | `packages/audio-web/` | TypeScript + WASM (`AudioWorklet`) | Stem mixer, pitch/tempo engine, media clock                           | 1     |
 | `tools/ai-separator/` | Python                             | Standalone CLI: stems and word sync for `.ksong` bundles              | 3     |
 
-JS/TS workspaces (`apps/web`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work` and also are Bun workspaces, so Turborepo runs their lint, vet, tests and builds too. Go module paths use the placeholder `github.com/encore-karaoke/encore/<dir>` until the project has a GitHub organization.
+JS/TS workspaces (`apps/web`, `apps/docs`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work` and also are Bun workspaces, so Turborepo runs their lint, vet, tests and builds too. Go module paths use the placeholder `github.com/encore-karaoke/encore/<dir>` until the project has a GitHub organization.
 
 The native apps and the ai-separator CLI stay outside Bun and Turborepo, so `bun run check` never needs Xcode, Android Studio or Python: `apps/apple` is a Swift package, `apps/android` a README until its Gradle project lands, and `tools/ai-separator` a uv project. Each runs its own commands (below) and gets its own path-filtered CI.
 
