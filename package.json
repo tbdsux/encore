@@ -17,7 +17,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run test",
-    "separator:install": "sh scripts/ai-separator-install.sh",
+    "ksong:install": "sh scripts/ksong-install.sh",
     "prepare": "lefthook install"
   },
   "devDependencies": {
@@ -50,7 +50,7 @@
           "desktop",
           "apple",
           "android",
-          "ai-separator",
+          "ksong",
           "tooling",
           "ci",
           "deps",

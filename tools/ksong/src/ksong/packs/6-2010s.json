@@ -1,0 +1,311 @@
+{
+  "id": "2010s",
+  "title": "2010s Hits",
+  "description": "Chart toppers from the 2010s.",
+  "songs": [
+    {
+      "title": "Someone Like You",
+      "artist": "Adele",
+      "year": 2011,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Happy",
+      "artist": "Pharrell Williams",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Shallow",
+      "artist": "Lady Gaga & Bradley Cooper",
+      "year": 2018,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Say Something",
+      "artist": "A Great Big World & Christina Aguilera",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Señorita",
+      "artist": "Shawn Mendes & Camila Cabello",
+      "year": 2019,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Somebody That I Used to Know",
+      "artist": "Gotye",
+      "year": 2011,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Rolling in the Deep",
+      "artist": "Adele",
+      "year": 2010,
+      "genres": ["Pop", "Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Shape of You",
+      "artist": "Ed Sheeran",
+      "year": 2017,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Perfect",
+      "artist": "Ed Sheeran",
+      "year": 2017,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Uptown Funk",
+      "artist": "Mark Ronson feat. Bruno Mars",
+      "year": 2014,
+      "genres": ["Funk", "Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Just the Way You Are",
+      "artist": "Bruno Mars",
+      "year": 2010,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Shake It Off",
+      "artist": "Taylor Swift",
+      "year": 2014,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Call Me Maybe",
+      "artist": "Carly Rae Jepsen",
+      "year": 2011,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Roar",
+      "artist": "Katy Perry",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Radioactive",
+      "artist": "Imagine Dragons",
+      "year": 2012,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Royals",
+      "artist": "Lorde",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Let It Go",
+      "artist": "Idina Menzel",
+      "year": 2013,
+      "genres": ["Pop", "Soundtrack"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Chandelier",
+      "artist": "Sia",
+      "year": 2014,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "New Rules",
+      "artist": "Dua Lipa",
+      "year": 2017,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Someone You Loved",
+      "artist": "Lewis Capaldi",
+      "year": 2018,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "bad guy",
+      "artist": "Billie Eilish",
+      "year": 2019,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Truth Hurts",
+      "artist": "Lizzo",
+      "year": 2017,
+      "genres": ["Pop", "Hip Hop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wake Me Up",
+      "artist": "Avicii",
+      "year": 2013,
+      "genres": ["Dance"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sugar",
+      "artist": "Maroon 5",
+      "year": 2015,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sorry",
+      "artist": "Justin Bieber",
+      "year": 2015,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Despacito",
+      "artist": "Luis Fonsi feat. Daddy Yankee",
+      "year": 2017,
+      "genres": ["Latin", "Pop"],
+      "language": "es",
+      "duet": false
+    },
+    {
+      "title": "Gangnam Style",
+      "artist": "PSY",
+      "year": 2012,
+      "genres": ["K-pop"],
+      "language": "ko",
+      "duet": false
+    },
+    {
+      "title": "Take Me to Church",
+      "artist": "Hozier",
+      "year": 2013,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wrecking Ball",
+      "artist": "Miley Cyrus",
+      "year": 2013,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "thank u, next",
+      "artist": "Ariana Grande",
+      "year": 2018,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "High Hopes",
+      "artist": "Panic! at the Disco",
+      "year": 2018,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Stressed Out",
+      "artist": "Twenty One Pilots",
+      "year": 2015,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Can't Feel My Face",
+      "artist": "The Weeknd",
+      "year": 2015,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Stay with Me",
+      "artist": "Sam Smith",
+      "year": 2014,
+      "genres": ["Pop", "Soul"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "All of Me",
+      "artist": "John Legend",
+      "year": 2013,
+      "genres": ["Pop", "R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Let Her Go",
+      "artist": "Passenger",
+      "year": 2012,
+      "genres": ["Folk"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "All About That Bass",
+      "artist": "Meghan Trainor",
+      "year": 2014,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Pompeii",
+      "artist": "Bastille",
+      "year": 2013,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}

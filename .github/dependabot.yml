@@ -27,7 +27,7 @@ updates:
       prefix: build(deps)
 
   - package-ecosystem: uv
-    directory: /tools/ai-separator
+    directory: /tools/ksong
     schedule:
       interval: weekly
     cooldown:
@@ -41,7 +41,7 @@ updates:
   # Base images are the pinned toolchains (Bun, Go, Python), so patch bumps only: move a minor
   # by hand. lint.yml fails these PRs until mise.toml, `packageManager` and go.work match.
   - package-ecosystem: docker
-    directories: [/apps/server, /tools/ai-separator]
+    directories: [/apps/server, /tools/ksong]
     schedule:
       interval: weekly
     cooldown:

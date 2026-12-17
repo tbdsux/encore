@@ -1,0 +1,303 @@
+{
+  "id": "90s",
+  "title": "90s Hits",
+  "description": "Pop, rock and R&B from the 1990s.",
+  "songs": [
+    {
+      "title": "Wonderwall",
+      "artist": "Oasis",
+      "year": 1995,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wannabe",
+      "artist": "Spice Girls",
+      "year": 1996,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Want It That Way",
+      "artist": "Backstreet Boys",
+      "year": 1999,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "...Baby One More Time",
+      "artist": "Britney Spears",
+      "year": 1998,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "My Heart Will Go On",
+      "artist": "Céline Dion",
+      "year": 1997,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Man! I Feel Like a Woman!",
+      "artist": "Shania Twain",
+      "year": 1999,
+      "genres": ["Country", "Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "One Sweet Day",
+      "artist": "Mariah Carey & Boyz II Men",
+      "year": 1995,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "The Boy Is Mine",
+      "artist": "Brandy & Monica",
+      "year": 1998,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Smells Like Teen Spirit",
+      "artist": "Nirvana",
+      "year": 1991,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Ironic",
+      "artist": "Alanis Morissette",
+      "year": 1996,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "No Scrubs",
+      "artist": "TLC",
+      "year": 1999,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Will Always Love You",
+      "artist": "Whitney Houston",
+      "year": 1992,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Don't Speak",
+      "artist": "No Doubt",
+      "year": 1996,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "MMMBop",
+      "artist": "Hanson",
+      "year": 1997,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Livin' la Vida Loca",
+      "artist": "Ricky Martin",
+      "year": 1999,
+      "genres": ["Pop", "Latin"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Torn",
+      "artist": "Natalie Imbruglia",
+      "year": 1997,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Losing My Religion",
+      "artist": "R.E.M.",
+      "year": 1991,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "(Everything I Do) I Do It for You",
+      "artist": "Bryan Adams",
+      "year": 1991,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Under the Bridge",
+      "artist": "Red Hot Chili Peppers",
+      "year": 1992,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Basket Case",
+      "artist": "Green Day",
+      "year": 1994,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Semi-Charmed Life",
+      "artist": "Third Eye Blind",
+      "year": 1997,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "What Is Love",
+      "artist": "Haddaway",
+      "year": 1993,
+      "genres": ["Dance"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Barbie Girl",
+      "artist": "Aqua",
+      "year": 1997,
+      "genres": ["Pop", "Dance"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Genie in a Bottle",
+      "artist": "Christina Aguilera",
+      "year": 1999,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Bills, Bills, Bills",
+      "artist": "Destiny's Child",
+      "year": 1999,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Truly Madly Deeply",
+      "artist": "Savage Garden",
+      "year": 1997,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Song 2",
+      "artist": "Blur",
+      "year": 1997,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Zombie",
+      "artist": "The Cranberries",
+      "year": 1994,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Save Tonight",
+      "artist": "Eagle-Eye Cherry",
+      "year": 1997,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Mambo No. 5 (A Little Bit of...)",
+      "artist": "Lou Bega",
+      "year": 1999,
+      "genres": ["Pop", "Latin"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "What's Up?",
+      "artist": "4 Non Blondes",
+      "year": 1993,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hero",
+      "artist": "Mariah Carey",
+      "year": 1993,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Un-Break My Heart",
+      "artist": "Toni Braxton",
+      "year": 1996,
+      "genres": ["R&B"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Iris",
+      "artist": "Goo Goo Dolls",
+      "year": 1998,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Tubthumping",
+      "artist": "Chumbawamba",
+      "year": 1997,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "All Star",
+      "artist": "Smash Mouth",
+      "year": 1999,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Buddy Holly",
+      "artist": "Weezer",
+      "year": 1994,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}

@@ -1,0 +1,327 @@
+{
+  "id": "80s",
+  "title": "80s Hits",
+  "description": "Big choruses from the 1980s.",
+  "songs": [
+    {
+      "title": "Don't Stop Believin'",
+      "artist": "Journey",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Livin' on a Prayer",
+      "artist": "Bon Jovi",
+      "year": 1986,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Wanna Dance with Somebody (Who Loves Me)",
+      "artist": "Whitney Houston",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Girls Just Want to Have Fun",
+      "artist": "Cyndi Lauper",
+      "year": 1983,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Africa",
+      "artist": "Toto",
+      "year": 1982,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Take On Me",
+      "artist": "a-ha",
+      "year": 1984,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Eye of the Tiger",
+      "artist": "Survivor",
+      "year": 1982,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Total Eclipse of the Heart",
+      "artist": "Bonnie Tyler",
+      "year": 1983,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Billie Jean",
+      "artist": "Michael Jackson",
+      "year": 1983,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Like a Prayer",
+      "artist": "Madonna",
+      "year": 1989,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Wake Me Up Before You Go-Go",
+      "artist": "Wham!",
+      "year": 1984,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Never Gonna Give You Up",
+      "artist": "Rick Astley",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Islands in the Stream",
+      "artist": "Kenny Rogers & Dolly Parton",
+      "year": 1983,
+      "genres": ["Country"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "(I've Had) The Time of My Life",
+      "artist": "Bill Medley & Jennifer Warnes",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Under Pressure",
+      "artist": "Queen & David Bowie",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "Easy Lover",
+      "artist": "Philip Bailey & Phil Collins",
+      "year": 1984,
+      "genres": ["Pop", "Rock"],
+      "language": "en",
+      "duet": true
+    },
+    {
+      "title": "The Final Countdown",
+      "artist": "Europe",
+      "year": 1986,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sweet Child o' Mine",
+      "artist": "Guns N' Roses",
+      "year": 1988,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Everybody Wants to Rule the World",
+      "artist": "Tears for Fears",
+      "year": 1985,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Come On Eileen",
+      "artist": "Dexys Midnight Runners",
+      "year": 1982,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Purple Rain",
+      "artist": "Prince",
+      "year": 1984,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Don't You (Forget About Me)",
+      "artist": "Simple Minds",
+      "year": 1985,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Sweet Dreams (Are Made of This)",
+      "artist": "Eurythmics",
+      "year": 1983,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Don't You Want Me",
+      "artist": "The Human League",
+      "year": 1981,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Tainted Love",
+      "artist": "Soft Cell",
+      "year": 1981,
+      "genres": ["Synth-pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hit Me with Your Best Shot",
+      "artist": "Pat Benatar",
+      "year": 1980,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "I Love Rock 'n' Roll",
+      "artist": "Joan Jett & the Blackhearts",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Another One Bites the Dust",
+      "artist": "Queen",
+      "year": 1980,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "In the Air Tonight",
+      "artist": "Phil Collins",
+      "year": 1981,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Heaven Is a Place on Earth",
+      "artist": "Belinda Carlisle",
+      "year": 1987,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "The Power of Love",
+      "artist": "Huey Lewis and the News",
+      "year": 1985,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Pour Some Sugar on Me",
+      "artist": "Def Leppard",
+      "year": 1987,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Jump",
+      "artist": "Van Halen",
+      "year": 1983,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Kids in America",
+      "artist": "Kim Wilde",
+      "year": 1981,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Hungry Like the Wolf",
+      "artist": "Duran Duran",
+      "year": 1982,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Karma Chameleon",
+      "artist": "Culture Club",
+      "year": 1983,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Walk Like an Egyptian",
+      "artist": "The Bangles",
+      "year": 1986,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "The Look",
+      "artist": "Roxette",
+      "year": 1989,
+      "genres": ["Pop"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Summer of '69",
+      "artist": "Bryan Adams",
+      "year": 1985,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    },
+    {
+      "title": "Kickstart My Heart",
+      "artist": "Mötley Crüe",
+      "year": 1989,
+      "genres": ["Rock"],
+      "language": "en",
+      "duet": false
+    }
+  ]
+}
