@@ -1,0 +1,69 @@
+---
+title: Self-hosted karaoke
+description: Self-hosted, open-source karaoke for the last song of a good night.
+template: splash
+hero:
+  title: Encore
+  tagline: Self-hosted, open-source karaoke. Your music folder, a party queue, lyrics on the big screen and a remote on every guest's phone, all playing the open <code>.ksong</code> song format.
+  image:
+    dark: ../../assets/logo-dark.svg
+    light: ../../assets/logo-light.svg
+  actions:
+    - text: Get started
+      link: /start/quick-start/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/tbdsux/encore
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Your library" icon="open-book">
+    Point Encore at a music folder: MP3, FLAC, MP3+CDG, videos and `.ksong` bundles play with their
+    lyrics, rescanned as you add songs.
+  </Card>
+  <Card title="The Catalog" icon="star">
+    Get well-known songs, or whole packs, as the original recording with lyrics timed to it, saved
+    into your music folder.
+  </Card>
+  <Card title="The party room" icon="rocket">
+    A Stage display for the TV, a QR code for guests, and singers taking turns in one shared queue.
+  </Card>
+  <Card title="Stems and word sync" icon="seti:audio">
+    The ai-separator CLI splits songs into stems and times every word, so the mixer gets its sliders
+    and lyrics sweep word by word.
+  </Card>
+</CardGrid>
+
+## Where to next
+
+<CardGrid>
+  <LinkCard
+    title="Quick start"
+    description="Install the toolchain and run Encore."
+    href="/start/quick-start/"
+  />
+  <LinkCard
+    title="The party room"
+    description="Stage, guest remote, turns and the host PIN."
+    href="/guides/party-room/"
+  />
+  <LinkCard
+    title="ai-separator"
+    description="Stems and word-synced lyrics for your bundles."
+    href="/ai-separator/"
+  />
+  <LinkCard
+    title="The .ksong format"
+    description="The open song bundle every Encore app plays."
+    href="/reference/ksong/"
+  />
+  <LinkCard
+    title="Development"
+    description="The monorepo, its toolchains and commands."
+    href="/contributing/development/"
+  />
+</CardGrid>

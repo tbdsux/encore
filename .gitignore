@@ -20,6 +20,8 @@ node_modules/
 
 # Build output
 dist/
+# Astro's generated content types
+.astro/
 build/
 out/
 .output/

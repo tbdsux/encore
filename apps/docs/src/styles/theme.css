@@ -1,0 +1,102 @@
+/*
+ * Encore's look on Starlight (packages/ui/DESIGN.md): Velvet surfaces, one Gold-record accent,
+ * Bricolage Grotesque headings over Figtree text. Dark mode reads @encore/tokens directly; light
+ * mode is the same palette on warm paper, with the gold deepened to bronze so links pass AA.
+ * Starlight's own styles sit in cascade layers, so these unlayered rules win.
+ */
+@import '@encore/tokens/tokens.css';
+
+:root {
+  --sl-font: var(--encore-font-family-sans);
+
+  --sl-color-accent-low: oklch(0.3 0.06 75);
+  --sl-color-accent: oklch(0.72 0.14 78);
+  --sl-color-accent-high: var(--encore-color-accent-solid);
+
+  --sl-color-white: var(--encore-color-fg-primary);
+  --sl-color-gray-1: oklch(0.9 0.015 320);
+  --sl-color-gray-2: var(--encore-color-fg-secondary);
+  --sl-color-gray-3: var(--encore-color-fg-muted);
+  --sl-color-gray-4: oklch(0.42 0.03 320);
+  --sl-color-gray-5: var(--encore-color-surface-overlay);
+  --sl-color-gray-6: var(--encore-color-surface-raised);
+  --sl-color-black: var(--encore-color-surface-base);
+  --sl-color-backdrop-overlay: var(--encore-color-scrim);
+
+  /* Aside and badge hues follow Encore's state colours: info, plum glow, warning, danger, success. */
+  --sl-hue-blue: 204;
+  --sl-hue-purple: 300;
+  --sl-hue-orange: 30;
+  --sl-hue-red: 358;
+  --sl-hue-green: 150;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: oklch(0.93 0.06 85);
+  --sl-color-accent: oklch(0.52 0.11 70);
+  --sl-color-accent-high: oklch(0.4 0.09 65);
+
+  --sl-color-white: var(--encore-color-surface-base);
+  --sl-color-gray-1: oklch(0.25 0.03 320);
+  --sl-color-gray-2: oklch(0.34 0.03 320);
+  --sl-color-gray-3: oklch(0.48 0.025 320);
+  --sl-color-gray-4: oklch(0.65 0.02 320);
+  --sl-color-gray-5: oklch(0.85 0.015 320);
+  --sl-color-gray-6: oklch(0.93 0.012 320);
+  --sl-color-gray-7: oklch(0.965 0.012 85);
+  --sl-color-black: oklch(0.985 0.008 85);
+  --sl-color-backdrop-overlay: oklch(0.3 0.03 320 / 0.6);
+}
+
+::selection {
+  background-color: var(--encore-color-accent-soft);
+}
+
+:is(h1, h2, h3, h4, h5, h6),
+.site-title {
+  font-family: var(--encore-font-family-display);
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-weight: var(--encore-font-weight-heavy);
+  letter-spacing: -0.02em;
+}
+
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: var(--encore-font-weight-heavy);
+}
+
+/* Square corners appear nowhere. */
+.card,
+.sl-link-card {
+  border-radius: var(--encore-radius-lg);
+}
+
+/* The splash hero sits in the plum glow the player shows behind a disc without cover art. */
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero::before {
+  position: absolute;
+  z-index: -1;
+  inset: -20% -10%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklch, var(--encore-color-glow) 55%, transparent),
+    transparent
+  );
+  content: '';
+  pointer-events: none;
+}
+
+:root[data-theme='light'] .hero::before {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklch, var(--encore-color-accent-solid) 30%, transparent),
+    transparent
+  );
+}

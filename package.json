@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev --filter=!@encore/desktop",
+    "dev": "turbo run dev --filter=!@encore/desktop --filter=!@encore/docs",
     "generate": "turbo run generate",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
