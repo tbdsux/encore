@@ -27,7 +27,6 @@ const room: Room = {
   settings: {
     fairRotation: true,
     hostPinEnabled: false,
-    allowGuestDownloads: false,
     stageTheme: 'lyrics_first',
   },
 };
@@ -263,7 +262,6 @@ test('a guest joins, follows the room, and joins again when the room forgets its
     id: 'q1',
     guestId: 'g2',
     singerName: 'Ada',
-    sourceType: 'local',
     songId: 's1',
     title: 'Zib Zab',
     keyShift: 0,

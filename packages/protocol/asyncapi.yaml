@@ -1,14 +1,14 @@
 asyncapi: 3.1.0
 info:
   title: Encore Room Protocol
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Real-time party room WebSocket served by core/api (plan §13.2), described from the hub's side:
     the hub receives client commands and sends broadcast events. `info.version` major tracks
     `PROTOCOL_VERSION`.
 
     Every frame is a JSON text message `{ "type": <message name>, "payload": <message payload> }`,
-    e.g. `{ "type": "queue.add", "payload": { "sourceType": "local", "songId": "..." } }`.
+    e.g. `{ "type": "queue.add", "payload": { "songId": "..." } }`.
     On connect or reconnect the hub first sends `room.snapshot`; a socket that closes before one
     arrives had a token the room doesn't know (the server restarted, say), so the client joins
     again. Commands a client may not run are dropped. Media times are original unstretched
@@ -65,7 +65,6 @@ channels:
       scoreLiveUpdate: { $ref: '#/components/messages/scoreLiveUpdate' }
       partyReactionBroadcast: { $ref: '#/components/messages/partyReactionBroadcast' }
       partySfxPlay: { $ref: '#/components/messages/partySfxPlay' }
-      downloadProgress: { $ref: '#/components/messages/downloadProgress' }
       quizRoundStart: { $ref: '#/components/messages/quizRoundStart' }
       quizRoundReveal: { $ref: '#/components/messages/quizRoundReveal' }
       quizLeaderboard: { $ref: '#/components/messages/quizLeaderboard' }
@@ -100,7 +99,6 @@ operations:
       - $ref: '#/channels/room/messages/scoreLiveUpdate'
       - $ref: '#/channels/room/messages/partyReactionBroadcast'
       - $ref: '#/channels/room/messages/partySfxPlay'
-      - $ref: '#/channels/room/messages/downloadProgress'
       - $ref: '#/channels/room/messages/quizRoundStart'
       - $ref: '#/channels/room/messages/quizRoundReveal'
       - $ref: '#/channels/room/messages/quizLeaderboard'
@@ -118,7 +116,7 @@ components:
       payload: { $ref: '#/components/schemas/GuestProfile' }
     queueAdd:
       name: queue.add
-      summary: Queue a song. `saveOffline` is honored only for the host or when guest downloads are allowed.
+      summary: Queue a library song. A song whose music folder is not connected (an unplugged drive) is refused.
       payload: { $ref: '#/components/schemas/QueueAdd' }
     queueReorder:
       name: queue.reorder
@@ -275,17 +273,6 @@ components:
         properties:
           guestId: { type: string }
           sfxId: { $ref: '#/components/schemas/SfxId' }
-    downloadProgress:
-      name: download.progress
-      summary: Live offline-download progress for the host and the requester.
-      payload:
-        type: object
-        additionalProperties: false
-        required: [jobId, progress]
-        properties:
-          jobId: { type: string }
-          songId: { type: string }
-          progress: { type: number, minimum: 0, maximum: 1 }
     quizRoundStart:
       name: quiz.round_start
       summary: Start a Party Quiz round on the Stage and phones.
@@ -365,32 +352,23 @@ components:
     QueueAdd:
       type: object
       additionalProperties: false
-      required: [sourceType]
+      required: [songId]
       properties:
-        sourceType: { enum: [local, online_live] }
         songId: { type: string }
-        onlineCandidate: { $ref: './openapi.yaml#/components/schemas/OnlineCandidate' }
         singerName: { type: string, minLength: 1 }
         duetPartnerId: { type: string, description: 'Guest id of the duet partner.' }
         keyShift: { $ref: '#/components/schemas/KeyShift' }
         vocalPreset: { $ref: '#/components/schemas/VocalPreset' }
-        saveOffline: { type: boolean }
-      # `local` needs songId; `online_live` needs onlineCandidate.
-      if: { properties: { sourceType: { const: local } } }
-      then: { required: [songId] }
-      else: { required: [onlineCandidate] }
 
     QueueItem:
       type: object
       additionalProperties: false
-      required: [id, guestId, singerName, sourceType, title, keyShift, vocalPreset]
+      required: [id, guestId, singerName, songId, title, keyShift, vocalPreset]
       properties:
         id: { type: string }
         guestId: { type: string, description: 'Requesting guest.' }
         singerName: { type: string }
-        sourceType: { enum: [local, online_live] }
         songId: { type: string }
-        onlineCandidate: { $ref: './openapi.yaml#/components/schemas/OnlineCandidate' }
         title: { type: string }
         artist: { type: string }
         duetPartnerId: { type: string }

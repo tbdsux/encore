@@ -87,7 +87,7 @@ export type AudioSource = string | (StemUrls & { base: string });
  */
 export function audioSource(item: QueueItem, song: Manifest | undefined): AudioSource {
   const { hasThreeStems, hasTwoStems } = song?.capabilities ?? {};
-  if (!song || item.onlineCandidate || !(hasThreeStems || hasTwoStems)) return audioUrl(item);
+  if (!song || !(hasThreeStems || hasTwoStems)) return audioUrl(item);
   const stem = (role: Stem) => `/api/v1/songs/${encodeURIComponent(song.id)}/stream/${role}`;
   const urls: AudioSource = {
     instrumental: stem('instrumental'),

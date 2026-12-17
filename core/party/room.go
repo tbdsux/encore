@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -57,19 +56,17 @@ const (
 type Settings struct {
 	// FairRotation queues each request after every singer's earlier turns (round-robin by
 	// singer); off, requests queue in the order they come (FIFO).
-	FairRotation        bool   `json:"fairRotation"`
-	HostPinEnabled      bool   `json:"hostPinEnabled"`
-	AllowGuestDownloads bool   `json:"allowGuestDownloads"`
-	StageTheme          string `json:"stageTheme"`
+	FairRotation   bool   `json:"fairRotation"`
+	HostPinEnabled bool   `json:"hostPinEnabled"`
+	StageTheme     string `json:"stageTheme"`
 }
 
 // SettingsUpdate changes the settings it sets (RoomSettingsUpdate).
 type SettingsUpdate struct {
-	FairRotation        *bool   `json:"fairRotation"`
-	HostPinEnabled      *bool   `json:"hostPinEnabled"`
-	HostPin             *string `json:"hostPin"`
-	AllowGuestDownloads *bool   `json:"allowGuestDownloads"`
-	StageTheme          *string `json:"stageTheme"`
+	FairRotation   *bool   `json:"fairRotation"`
+	HostPinEnabled *bool   `json:"hostPinEnabled"`
+	HostPin        *string `json:"hostPin"`
+	StageTheme     *string `json:"stageTheme"`
 }
 
 // Room is the room's REST shape (openapi.yaml#/components/schemas/Room); the Hub leaves JoinURL
@@ -96,42 +93,26 @@ type AuthToken struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// OnlineCandidate is an online track queued to play live (openapi.yaml's OnlineCandidate).
-type OnlineCandidate struct {
-	ID              string `json:"id"`
-	URL             string `json:"url"`
-	Title           string `json:"title"`
-	Channel         string `json:"channel,omitempty"`
-	DurationMs      int64  `json:"durationMs,omitempty"`
-	ThumbnailURL    string `json:"thumbnailUrl,omitempty"`
-	HasSyncedLyrics *bool  `json:"hasSyncedLyrics,omitempty"`
-	KaraokeVideo    *bool  `json:"karaokeVideo,omitempty"`
-}
-
 // QueueItem is one requested song (asyncapi.yaml#/components/schemas/QueueItem).
 type QueueItem struct {
-	ID              string           `json:"id"`
-	GuestID         string           `json:"guestId"`
-	SingerName      string           `json:"singerName"`
-	SourceType      string           `json:"sourceType"`
-	SongID          string           `json:"songId,omitempty"`
-	OnlineCandidate *OnlineCandidate `json:"onlineCandidate,omitempty"`
-	Title           string           `json:"title"`
-	Artist          string           `json:"artist,omitempty"`
-	DuetPartnerID   string           `json:"duetPartnerId,omitempty"`
-	KeyShift        int              `json:"keyShift"`
-	VocalPreset     string           `json:"vocalPreset"`
+	ID            string `json:"id"`
+	GuestID       string `json:"guestId"`
+	SingerName    string `json:"singerName"`
+	SongID        string `json:"songId"`
+	Title         string `json:"title"`
+	Artist        string `json:"artist,omitempty"`
+	DuetPartnerID string `json:"duetPartnerId,omitempty"`
+	KeyShift      int    `json:"keyShift"`
+	VocalPreset   string `json:"vocalPreset"`
 }
 
 // QueueAdd is the queue.add payload.
 type QueueAdd struct {
-	SourceType      string           `json:"sourceType"`
-	SongID          string           `json:"songId"`
-	OnlineCandidate *OnlineCandidate `json:"onlineCandidate"`
-	SingerName      string           `json:"singerName"`
-	DuetPartnerID   string           `json:"duetPartnerId"`
-	KeyShift        int              `json:"keyShift"`
-	VocalPreset     string           `json:"vocalPreset"`
+	SongID        string `json:"songId"`
+	SingerName    string `json:"singerName"`
+	DuetPartnerID string `json:"duetPartnerId"`
+	KeyShift      int    `json:"keyShift"`
+	VocalPreset   string `json:"vocalPreset"`
 }
 
 // StemGains are linear gains per stem.
@@ -268,13 +249,6 @@ func (h *Hub) Host(token string, p *Profile, guestToken string) (s Session, crea
 	return s, created, nil
 }
 
-// GuestDownloads reports whether guests may save songs offline (the room's Allow Guest Downloads).
-func (h *Hub) GuestDownloads() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.room != nil && h.room.settings.AllowGuestDownloads
-}
-
 func validOrErr(p Profile) (Profile, error) {
 	if p, ok := validProfile(p); ok {
 		return p, nil
@@ -340,9 +314,6 @@ func (h *Hub) UpdateSettings(ctx context.Context, roomID, token string, u Settin
 	s := &h.room.settings
 	if u.FairRotation != nil {
 		s.FairRotation = *u.FairRotation
-	}
-	if u.AllowGuestDownloads != nil {
-		s.AllowGuestDownloads = *u.AllowGuestDownloads
 	}
 	if u.StageTheme != nil {
 		s.StageTheme = *u.StageTheme
@@ -461,7 +432,7 @@ func (h *Hub) add(ctx context.Context, g Guest, a QueueAdd) bool {
 // requested checks a queue.add and fills in its song's title and artist.
 func (h *Hub) requested(ctx context.Context, g Guest, a QueueAdd) (QueueItem, bool) {
 	item := QueueItem{
-		GuestID: g.ID, SingerName: g.Nickname, SourceType: a.SourceType,
+		GuestID: g.ID, SingerName: g.Nickname,
 		KeyShift: a.KeyShift, VocalPreset: cmp.Or(a.VocalPreset, "full_backing"),
 	}
 	if a.SingerName != "" {
@@ -474,26 +445,14 @@ func (h *Hub) requested(ctx context.Context, g Guest, a QueueAdd) (QueueItem, bo
 	if _, ok := h.guest(a.DuetPartnerID); ok {
 		item.DuetPartnerID = a.DuetPartnerID
 	}
-	switch a.SourceType {
-	case "local":
-		if h.Song == nil || a.SongID == "" {
-			return item, false
-		}
-		title, artist, err := h.Song(ctx, a.SongID)
-		if err != nil {
-			return item, false
-		}
-		item.SongID, item.Title, item.Artist = a.SongID, title, artist
-	case "online_live":
-		c := a.OnlineCandidate
-		if c == nil || c.ID == "" || strings.TrimSpace(c.Title) == "" || !webURL(c.URL) ||
-			c.ThumbnailURL != "" && !webURL(c.ThumbnailURL) {
-			return item, false
-		}
-		item.OnlineCandidate, item.Title, item.Artist = c, c.Title, c.Channel
-	default:
+	if h.Song == nil || a.SongID == "" {
 		return item, false
 	}
+	title, artist, err := h.Song(ctx, a.SongID) // fails for a song whose drive is unplugged too
+	if err != nil {
+		return item, false
+	}
+	item.SongID, item.Title, item.Artist = a.SongID, title, artist
 	return item, true
 }
 
@@ -616,11 +575,6 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 func validName(s string) bool {
 	n := utf8.RuneCountInString(s)
 	return n >= 1 && n <= 32
-}
-
-func webURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
 func randomHex(n int) string {

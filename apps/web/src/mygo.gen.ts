@@ -14,15 +14,10 @@ export const Stage = {
 } as const;
 
 /**
- * Library is the music folder the user picked, scanned into the index. It backs
- * PlatformAdapter.chooseMusicFolder in apps/web.
+ * Library picks music folders with the system's folder dialog. It backs
+ * PlatformAdapter.pickFolder in apps/web, which adds the folder through the API like any other.
  */
 export const Library = {
-  /**
-   * ChooseFolder asks for the music folder, keeps it and scans it, answering once the scan is done
-   * so the library can refresh; "" when the user cancels.
-   */
-  chooseFolder: bind<[], string>("Library.ChooseFolder", () => []),
-  /** Folder returns the music folder, or "" before one is chosen. */
-  folder: bind<[], string>("Library.Folder", () => []),
+  /** PickFolder asks for a music folder and returns its path, or "" when the user cancels. */
+  pickFolder: bind<[], string>("Library.PickFolder", () => []),
 } as const;

@@ -19,7 +19,6 @@ const room: Room = {
   settings: {
     fairRotation: true,
     hostPinEnabled: false,
-    allowGuestDownloads: false,
     stageTheme: 'lyrics_first',
   },
 };
@@ -28,7 +27,6 @@ const request = (id: string, guestId: string, singerName: string, title: string)
   id,
   guestId,
   singerName,
-  sourceType: 'local',
   songId: `s-${id}`,
   title,
   keyShift: 0,
@@ -61,15 +59,18 @@ const snapshot: RoomSnapshot = {
 
 const realWebSocket = globalThis.WebSocket;
 let restore: (() => void)[] = [];
+/** Ids of the songs whose drive is not connected. */
+let offline: string[] = [];
 
 beforeEach(() => {
   FakeSocket.all = [];
+  offline = [];
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
   // A server with one room and the demo library.
   const get = spyOn(api, 'GET').mockImplementation((async (path: string) => {
     if (path === '/rooms/active') return { data: room, response: new Response() };
     if (path === '/songs/search') {
-      return { data: { songs: library, online: [] }, response: new Response() };
+      return { data: { songs: library, offline }, response: new Response() };
     }
     return { response: new Response(null, { status: 404 }) };
   }) as never);
@@ -135,9 +136,27 @@ test('a guest joins with a name and an avatar, then queues a song from the libra
   ]);
 
   fireEvent.click(await screen.findByRole('button', { name: /Gold Record Summer/ }));
-  expect(socket.sent).toEqual([
-    { type: 'queue.add', payload: { sourceType: 'local', songId: 'mock-4' } },
-  ]);
+  expect(socket.sent).toEqual([{ type: 'queue.add', payload: { songId: 'mock-4' } }]);
+});
+
+test('a song on an unplugged drive is dimmed and can’t be queued', async () => {
+  offline = ['mock-4'];
+  localStorage.setItem(
+    'encore.guest',
+    JSON.stringify({ nickname: 'Dana', avatar: { emoji: '🐸', color: '#5fd38d' } }),
+  );
+  renderRemote();
+  const socket = await joined();
+  const tile = await screen.findByRole('button', { name: /^Gold Record Summer/ });
+  expect(tile.textContent).toContain('Drive not connected');
+  expect(tile.textContent).not.toContain('add to queue');
+  expect(tile).toHaveProperty('disabled', true);
+  fireEvent.click(tile);
+  expect(socket.sent).toEqual([]);
+  expect(screen.getByRole('button', { name: /Velvet Hour.*add to queue$/ })).toHaveProperty(
+    'disabled',
+    false,
+  );
 });
 
 test('the queue shows everyone’s requests, and a guest removes only their own', async () => {

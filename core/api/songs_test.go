@@ -68,14 +68,14 @@ func TestSongs(t *testing.T) {
 
 	t.Run("search", func(t *testing.T) {
 		var body struct {
-			Songs  []map[string]any `json:"songs"`
-			Online []any            `json:"online"`
+			Songs   []map[string]any `json:"songs"`
+			Offline []string         `json:"offline"`
 		}
 		rec := get(t, h, "/api/v1/songs/search?q=afr")
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
-		if len(body.Songs) != 1 || body.Songs[0]["title"] != "Africa" || body.Online == nil {
+		if len(body.Songs) != 1 || body.Songs[0]["title"] != "Africa" || body.Offline == nil || len(body.Offline) != 0 {
 			t.Errorf("search = %s", rec.Body)
 		}
 		if rec := get(t, h, "/api/v1/songs/search"); !strings.Contains(rec.Body.String(), "Rosanna") {
@@ -94,23 +94,20 @@ func TestSongs(t *testing.T) {
 
 	t.Run("lyrics", func(t *testing.T) {
 		for path, want := range map[string]string{
-			"/api/v1/songs/africa/lyrics":                                   `"text":"Tin roofs hum"`,      // .lrc beside the file
-			"/api/v1/songs/rosanna/lyrics":                                  `"text":"found"`,              // LRCLIB by title and artist
-			"/api/v1/lyrics/search?q=Toto+-+Hold+the+Line+(Official+Video)": `"text":"found"`,              // cleaned video title
-			"/api/v1/songs/tagged/lyrics":                                   `"timingGranularity":"plain"`, // embedded tag, unsynced
+			"/api/v1/songs/africa/lyrics":  `"text":"Tin roofs hum"`,      // .lrc beside the file
+			"/api/v1/songs/rosanna/lyrics": `"text":"found"`,              // LRCLIB by title and artist
+			"/api/v1/songs/tagged/lyrics":  `"timingGranularity":"plain"`, // embedded tag, unsynced
 		} {
 			if rec := get(t, h, path); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
 				t.Errorf("GET %s = %d %s", path, rec.Code, rec.Body)
 			}
 		}
-		if rec := get(t, h, "/api/v1/lyrics/search?q=unknown"); rec.Code != http.StatusNotFound {
-			t.Errorf("lyrics nobody has = %d", rec.Code)
+		if rec := get(t, h, "/api/v1/lyrics/search?q=x"); rec.Code != http.StatusNotFound {
+			t.Errorf("GET the old free-text lyrics search = %d, want 404", rec.Code)
 		}
-		// Answers, and misses, are kept in the index: asking again does not reach LRCLIB.
+		// Answers are kept in the index: asking again does not reach LRCLIB.
 		calls := lrclibCalls
-		for _, path := range []string{"/api/v1/songs/rosanna/lyrics", "/api/v1/lyrics/search?q=unknown"} {
-			get(t, h, path)
-		}
+		get(t, h, "/api/v1/songs/rosanna/lyrics")
 		if lrclibCalls != calls {
 			t.Errorf("LRCLIB asked again for cached lyrics: %d calls, want %d", lrclibCalls, calls)
 		}
@@ -171,11 +168,9 @@ func TestSongs(t *testing.T) {
 		}
 	})
 
-	t.Run("online without yt-dlp", func(t *testing.T) {
-		for _, path := range []string{"/api/v1/songs/search?q=x&scope=online", "/api/v1/live/proxy/FTQbiNvZqaY"} {
-			if rec := get(t, h, path); rec.Code != http.StatusServiceUnavailable {
-				t.Errorf("GET %s = %d, want 503", path, rec.Code)
-			}
+	t.Run("no online songs", func(t *testing.T) {
+		if rec := get(t, h, "/api/v1/live/proxy/FTQbiNvZqaY"); rec.Code != http.StatusNotFound {
+			t.Errorf("GET the old online stream = %d, want 404", rec.Code)
 		}
 	})
 }

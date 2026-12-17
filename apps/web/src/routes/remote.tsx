@@ -152,7 +152,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   const toast = useToast();
   const [query, setQuery] = useState('');
   const search = useQuery({ ...songSearchQuery(query), placeholderData: keepPreviousData });
-  const results = search.data ?? [];
+  const results = search.data?.songs ?? [];
   const { state } = room;
   const me = room.session?.guestId;
   // A guest who entered the host PIN runs the queue from here too (plan §8.3).
@@ -162,7 +162,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   const [hosting, setHosting] = useState(false);
 
   const add = (song: Manifest) => {
-    if (!room.send('queue.add', { sourceType: 'local', songId: song.id })) {
+    if (!room.send('queue.add', { songId: song.id })) {
       toast.add({ title: 'Reconnecting to the party…', description: 'Try again in a moment.' });
       return;
     }
@@ -254,7 +254,11 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
           <ul className="grid grid-cols-2 gap-3">
             {results.map((song) => (
               <li key={song.id}>
-                <SongTile song={song} onAdd={add} />
+                <SongTile
+                  song={song}
+                  offline={search.data?.offline.includes(song.id) ?? false}
+                  onAdd={add}
+                />
               </li>
             ))}
           </ul>
@@ -317,25 +321,37 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   );
 }
 
-function SongTile({ song, onAdd }: { song: Manifest; onAdd: (song: Manifest) => void }) {
+/** A song to queue; one whose drive is not connected is dimmed and can't be. */
+function SongTile({
+  song,
+  offline,
+  onAdd,
+}: {
+  song: Manifest;
+  offline: boolean;
+  onAdd: (song: Manifest) => void;
+}) {
   return (
     <button
       type="button"
+      disabled={offline}
       onClick={() => onAdd(song)}
       className={cn(
-        'relative block aspect-square w-full overflow-hidden rounded-lg text-left transition-[scale] duration-(--encore-duration-fast) active:scale-97',
+        'relative block aspect-square w-full overflow-hidden rounded-lg text-left transition-[scale] duration-(--encore-duration-fast) active:scale-97 disabled:opacity-50 disabled:active:scale-100',
         focusRing,
       )}
     >
       <img src={coverUrl(song)} alt="" className="absolute inset-0 size-full object-cover" />
       <span className="absolute inset-0 bg-linear-to-t from-surface-base/90 via-surface-base/20 to-transparent" />
-      <span
-        aria-hidden="true"
-        className="absolute top-2 right-2 grid size-9 place-items-center rounded-full bg-accent-solid text-fg-on-accent"
-      >
-        <PlusIcon />
-      </span>
-      {song.capabilities.hasThreeStems && (
+      {!offline && (
+        <span
+          aria-hidden="true"
+          className="absolute top-2 right-2 grid size-9 place-items-center rounded-full bg-accent-solid text-fg-on-accent"
+        >
+          <PlusIcon />
+        </span>
+      )}
+      {!offline && song.capabilities.hasThreeStems && (
         <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
           Stems ready
         </span>
@@ -346,7 +362,14 @@ function SongTile({ song, onAdd }: { song: Manifest; onAdd: (song: Manifest) => 
         </span>
         <span className="truncate text-sm text-fg-secondary">{song.artist}</span>
       </span>
-      <span className="sr-only">, add to queue</span>
+      {offline ? (
+        // Last in the button, so its name ends with it; drawn top left.
+        <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
+          <span className="sr-only">, </span>Drive not connected
+        </span>
+      ) : (
+        <span className="sr-only">, add to queue</span>
+      )}
     </button>
   );
 }

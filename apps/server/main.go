@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"errors"
 	"flag"
@@ -14,21 +13,15 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
-	"strconv"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/encore-karaoke/encore/core/api"
-	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 // The web build, copied here by `bun run build` (see package.json "embed-web"). Only
@@ -42,8 +35,8 @@ var version = "dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	// A server started by launchd or systemd has a bare PATH, without ffmpeg or yt-dlp.
-	err := os.Setenv("PATH", sources.ToolDirs(os.Getenv("PATH")))
+	// A server started by launchd or systemd has a bare PATH, without ffmpeg.
+	err := os.Setenv("PATH", library.ToolDirs(os.Getenv("PATH")))
 	if err == nil {
 		err = run(ctx, os.Args[1:], os.Getenv, nil)
 	}
@@ -60,7 +53,17 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	flags := flag.NewFlagSet("encore-server", flag.ContinueOnError)
 	addr := flags.String("addr", envOr(getenv, "ENCORE_ADDR", ":8080"), "listen address (env ENCORE_ADDR)")
 	dataDir := flags.String("data-dir", envOr(getenv, "ENCORE_DATA_DIR", "data"), "where the library database lives (env ENCORE_DATA_DIR)")
-	libraryDir := flags.String("library-dir", getenv("ENCORE_LIBRARY_DIR"), "music folder to scan at startup (env ENCORE_LIBRARY_DIR)")
+	// Music folders set here are pinned: the app lists them but cannot remove them. The flag
+	// repeats; the environment variable holds a list (":" between paths, ";" on Windows).
+	libraryDirs := filepath.SplitList(getenv("ENCORE_LIBRARY_DIR"))
+	fromFlags := false
+	flags.Func("library-dir", "music folder to scan, besides the ones added in the app; repeat for more (env ENCORE_LIBRARY_DIR, a path list)", func(dir string) error {
+		if !fromFlags { // the flags replace the environment's list
+			libraryDirs, fromFlags = nil, true
+		}
+		libraryDirs = append(libraryDirs, dir)
+		return nil
+	})
 	tlsCert := flags.String("tls-cert", getenv("ENCORE_TLS_CERT"), "TLS certificate file, to serve HTTPS with -tls-key (env ENCORE_TLS_CERT)")
 	tlsKey := flags.String("tls-key", getenv("ENCORE_TLS_KEY"), "TLS key file, to serve HTTPS with -tls-cert (env ENCORE_TLS_KEY)")
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -75,8 +78,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	if err := os.MkdirAll(*dataDir, 0o750); err != nil {
 		return err
 	}
-	// Bound first, the port keeps a second server from requeueing this one's running jobs or
-	// claiming its queued ones before it finds the port taken.
+	// Bound first, the port keeps a second server from scanning into this one's index before it
+	// finds the port taken.
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", *addr)
 	if err != nil {
 		return err
@@ -88,37 +91,20 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	}
 	defer func() { _ = db.Close() }()
 
-	if *libraryDir != "" {
-		watchCtx, stopWatching := context.WithCancel(ctx)
-		watching := make(chan struct{})
-		defer func() { stopWatching(); <-watching }() // stop scanning before closing the index
-		go func() {
-			defer close(watching)
-			library.Watch(watchCtx, db, func() string { return *libraryDir }, library.RescanEvery, new(sync.Mutex))
-		}()
-	} else {
-		slog.Info("no music folder: set -library-dir or ENCORE_LIBRARY_DIR to play local songs")
+	folders := library.NewFolders(db, libraryDirs)
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	watching := make(chan struct{})
+	defer func() { stopWatching(); <-watching }() // stop scanning before closing the index
+	go func() {
+		defer close(watching)
+		library.Watch(watchCtx, db, folders, library.RescanEvery)
+	}()
+	if paths, err := folders.Paths(ctx); err == nil && len(paths) == 0 {
+		slog.Info("no music folder yet: add one in the app, or start with -library-dir")
 	}
-	online := sources.NewYtDlp(filepath.Join(*dataDir, "online"))
-	// Drop cached downloads and video audio unused for 30 days.
-	go sources.Sweep(filepath.Join(*dataDir, "online"), 30*24*time.Hour)
-	go sources.Sweep(filepath.Join(*dataDir, "audio"), 30*24*time.Hour)
+	// Drop the audio of video songs unplayed for 30 days.
+	go library.Sweep(filepath.Join(*dataDir, "audio"), 30*24*time.Hour)
 	lrclib := lyrics.NewLRCLIB(version)
-	songCatalog := catalog.New(db, online, lrclib, func() string { return *libraryDir })
-	if err := songCatalog.Load(ctx); err != nil {
-		slog.Error("catalog load", "err", err)
-	}
-	if err := index.RequeueRunning(ctx, db); err != nil { // jobs a crash left running
-		slog.Error("requeue jobs", "err", err)
-	}
-	jobsCtx, stopJobs := context.WithCancel(ctx)
-	var jobs sync.WaitGroup
-	defer func() { stopJobs(); jobs.Wait() }() // stop the job loops before closing the index
-	jobs.Go(func() { songCatalog.Run(jobsCtx) })
-	if runtime.GOOS == "darwin" { // a pack runs for hours: keep the Mac from sleeping meanwhile
-		types := []string{index.JobDownload}
-		jobs.Go(func() { whileJobs(jobsCtx, db, 30*time.Second, types, func() func() { return caffeinate(jobsCtx) }) })
-	}
 
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
@@ -130,9 +116,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 
 	srv := &http.Server{
 		Handler: api.New(api.Options{
-			Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
-			CacheDir: filepath.Join(*dataDir, "audio"), Library: func() string { return *libraryDir },
-			Catalog: songCatalog,
+			Version: version, Web: web, Songs: db, Lyrics: lrclib,
+			CacheDir: filepath.Join(*dataDir, "audio"), Folders: folders,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -163,44 +148,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 		return err
 	}
 	return nil
-}
-
-// whileJobs calls hold when jobs of the given types become active (queued, waiting or running)
-// and the release it returned once none is left, checking every interval until ctx is done.
-func whileJobs(ctx context.Context, db *sql.DB, every time.Duration, types []string, hold func() (release func())) {
-	var release func()
-	for {
-		active, err := index.HasActiveJobs(ctx, db, types...)
-		switch {
-		case err != nil:
-			if ctx.Err() == nil {
-				slog.Warn("job check", "err", err)
-			}
-		case active && release == nil:
-			release = hold()
-		case !active && release != nil:
-			release()
-			release = nil
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
-}
-
-// caffeinate keeps macOS awake until the returned release is called, ctx is done or this
-// process exits (-w).
-func caffeinate(ctx context.Context) (release func()) {
-	cmd := exec.CommandContext(ctx, "caffeinate", "-i", "-w", strconv.Itoa(os.Getpid())) //nolint:gosec // a fixed command; the argument is our pid
-	if err := cmd.Start(); err != nil {
-		slog.Warn("caffeinate: the Mac may sleep during jobs", "err", err)
-		return func() {}
-	}
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	return func() { _ = cmd.Process.Kill(); <-done }
 }
 
 func envOr(getenv func(string) string, key, fallback string) string {

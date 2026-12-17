@@ -7,18 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -26,7 +25,7 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // maxLyricOffsetMs bounds a lyric nudge: a different intro moves lyrics by seconds, not minutes.
 const maxLyricOffsetMs = 60_000
 
-// songRoutes serves search, manifests, lyrics and audio for the library and online sources.
+// songRoutes serves search, manifests, lyrics and audio for the library.
 func songRoutes(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("GET /api/v1/songs/search", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -35,35 +34,10 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 			limit = 50
 		}
 		results := struct {
-			Songs  []json.RawMessage   `json:"songs"`
-			Online []sources.Candidate `json:"online"`
-		}{Songs: []json.RawMessage{}, Online: []sources.Candidate{}}
-
-		if q.Get("scope") == "online" {
-			text := strings.TrimSpace(q.Get("q"))
-			if !opts.Online.Available() {
-				problem(w, http.StatusServiceUnavailable, "Online search needs yt-dlp: install it with `brew install yt-dlp`.")
-				return
-			}
-			if text == "" {
-				problem(w, http.StatusBadRequest, "q is required for online search.")
-				return
-			}
-			karaoke := q.Get("onlineMode") != "original"
-			if karaoke {
-				text += " karaoke"
-			}
-			found, err := opts.Online.Search(r.Context(), text, min(limit, 20))
-			if err != nil {
-				slog.Warn("online search", "err", err)
-				problem(w, http.StatusBadGateway, "Online search failed.")
-				return
-			}
-			for _, c := range found { // copies: the search cache keeps its own
-				c.KaraokeVideo = karaoke
-				results.Online = append(results.Online, c)
-			}
-		} else if opts.Songs != nil {
+			Songs   []json.RawMessage `json:"songs"`
+			Offline []string          `json:"offline"` // the songs' ids whose drive is not connected
+		}{Songs: []json.RawMessage{}, Offline: []string{}}
+		if opts.Songs != nil {
 			duet, _ := strconv.ParseBool(q.Get("duet"))
 			filter := index.Filter{Genre: q.Get("genre"), Decade: q.Get("decade"), Duet: duet}
 			manifests, err := index.SearchSongs(r.Context(), opts.Songs, q.Get("q"), filter, limit)
@@ -71,8 +45,17 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 				serverError(w, err)
 				return
 			}
+			off, err := offlineSongs(r.Context(), opts)
+			if err != nil {
+				serverError(w, err)
+				return
+			}
 			for _, m := range manifests {
 				results.Songs = append(results.Songs, m)
+				var song struct{ ID string }
+				if len(off) > 0 && json.Unmarshal(m, &song) == nil && off[song.ID] {
+					results.Offline = append(results.Offline, song.ID)
+				}
 			}
 		}
 		writeJSON(w, http.StatusOK, "application/json", results)
@@ -117,8 +100,8 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		// shortcut: only UltraStar songs have notes; serve bundles' pitch maps once the ai-separator
-		// CLI extracts them.
+		// shortcut: only UltraStar songs have notes; serve bundles' pitch maps once ksong extracts
+		// them.
 		if _, _, pitch := lyrics.ParseUltraStar(text); lyrics.IsUltraStar(text) && pitch != nil {
 			writeJSON(w, http.StatusOK, "application/json", pitch)
 			return
@@ -153,6 +136,14 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 		if !ok {
 			return
 		}
+		if off, err := onUnpluggedDrive(r.Context(), opts, s.Path); err != nil || off {
+			if err != nil {
+				serverError(w, err)
+			} else {
+				problem(w, http.StatusConflict, "This song's drive is not connected.")
+			}
+			return
+		}
 		var m library.Manifest
 		if err := json.Unmarshal(s.Manifest, &m); err != nil {
 			serverError(w, err)
@@ -179,58 +170,36 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 			streamVideoAudio(w, r, opts, s.Path, m.Assets["video"].SHA256)
 		}
 	})
-
-	mux.HandleFunc("GET /api/v1/lyrics/search", func(w http.ResponseWriter, r *http.Request) {
-		q := lyrics.CleanTitle(r.URL.Query().Get("q"))
-		if q == "" {
-			problem(w, http.StatusBadRequest, "q is required.")
-			return
-		}
-		durationMs, _ := strconv.ParseInt(r.URL.Query().Get("durationMs"), 10, 64)
-		findLyrics(w, r, opts, q, "", durationMs)
-	})
-
-	mux.HandleFunc("GET /api/v1/live/proxy/{streamToken}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("streamToken")
-		if !opts.Online.Available() {
-			problem(w, http.StatusServiceUnavailable, "Online playback needs yt-dlp: install it with `brew install yt-dlp`.")
-			return
-		}
-		if !sources.ValidID(id) {
-			problem(w, http.StatusNotFound, "Unknown stream.")
-			return
-		}
-		asset, role, fetch, mime := "base", "baseAudio", opts.Online.Audio, "audio/mp4"
-		if r.URL.Query().Get("asset") == "video" {
-			asset, role, fetch, mime = "video", "video", opts.Online.Video, "video/mp4"
-		}
-		// A track saved meanwhile plays on from its bundle: saving forgot the cached copy.
-		if s, m, ok := savedUpload(r.Context(), opts, id); ok && m.Assets[role].Path != "" {
-			streamBundle(w, r, opts, s.Path, m, asset)
-			return
-		}
-		path, err := fetch(r.Context(), id)
-		if err != nil {
-			slog.Warn("online media", "id", id, "err", err)
-			problem(w, http.StatusBadGateway, "Could not fetch this track's media.")
-			return
-		}
-		serveFile(w, r, path, mime)
-	})
 }
 
-// savedUpload returns the bundle an online upload was saved as, if any.
-func savedUpload(ctx context.Context, opts Options, id string) (index.Song, library.Manifest, bool) {
-	var m library.Manifest
-	if opts.Songs == nil {
-		return index.Song{}, m, false
+// offlineSongs returns the ids of the songs whose music folder is not connected now, such as
+// an unplugged drive's.
+func offlineSongs(ctx context.Context, opts Options) (map[string]bool, error) {
+	if opts.Folders == nil || opts.Songs == nil {
+		return nil, nil
 	}
-	songID, err := index.SongBySource(ctx, opts.Songs, sources.WatchURL(id))
+	dirs, err := opts.Folders.Unreachable(ctx)
 	if err != nil {
-		return index.Song{}, m, false
+		return nil, err
 	}
-	s, err := index.GetSong(ctx, opts.Songs, songID)
-	return s, m, err == nil && library.IsBundle(s.Path) && json.Unmarshal(s.Manifest, &m) == nil
+	off := map[string]bool{}
+	for _, d := range dirs {
+		ids, err := index.SongIDsUnder(ctx, opts.Songs, d)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(off, ids)
+	}
+	return off, nil
+}
+
+// onUnpluggedDrive reports whether the song at path is in a music folder that is not connected.
+func onUnpluggedDrive(ctx context.Context, opts Options, path string) (bool, error) {
+	if opts.Folders == nil {
+		return false, nil
+	}
+	dirs, err := opts.Folders.Unreachable(ctx)
+	return index.UnderAny(path, dirs), err
 }
 
 // streamBundle serves one asset of a .ksong bundle; "base" is its baseAudio, or the audio of its
@@ -358,7 +327,7 @@ func findLyrics(w http.ResponseWriter, r *http.Request, opts Options, title, art
 
 // serveFile streams a file with byte-range support.
 func serveFile(w http.ResponseWriter, r *http.Request, path, contentType string) {
-	f, modTime, err := library.Open(path) // paths come from the index or the yt-dlp cache, never the request
+	f, modTime, err := library.Open(path) // paths come from the index or the audio cache, never the request
 	if err != nil {
 		serverError(w, err)
 		return

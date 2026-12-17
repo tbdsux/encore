@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
@@ -90,6 +91,22 @@ var migrations = []string{
 	// 8: stems and word sync left the app for the ai-separator CLI (tools/ai-separator).
 	`DELETE FROM jobs WHERE type = 'ai_upgrade';
 	ALTER TABLE jobs DROP COLUMN align_only;`,
+	// 9: getting songs left the app for the ksong toolkit (tools/ksong), so its job queue and catalog
+	// go (the user's own packs are saved as files first: exportPacks); the music folders the
+	// library scans, besides the ones the host is started with, live here now.
+	`DROP TABLE jobs;
+	DROP TABLE catalog;
+	DROP TABLE catalog_fts;
+	DROP TABLE user_packs;
+	CREATE TABLE folders (
+		path TEXT PRIMARY KEY -- absolute
+	);`,
+}
+
+// beforeMigration[i] runs in migration i's transaction, before it: what it must save from the
+// tables that migration drops. It gets the folder the database is in.
+var beforeMigration = map[int]func(ctx context.Context, tx *sql.Tx, dir string) error{
+	9: exportPacks,
 }
 
 // Open opens the SQLite database at path, creating the file and its tables if they do not exist
@@ -102,14 +119,14 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, db); err != nil {
+	if err := migrate(ctx, db, filepath.Dir(path)); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB, dir string) error {
 	var version int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
@@ -121,6 +138,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
+		}
+		if before := beforeMigration[version+1]; before != nil {
+			if err := before(ctx, tx, dir); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("index: before migration %d: %w", version+1, err)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, migrations[version]); err != nil {
 			_ = tx.Rollback()

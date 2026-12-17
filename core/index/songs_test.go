@@ -165,7 +165,7 @@ func TestLyricOffsetOutlivesRescans(t *testing.T) {
 	if s, err := GetSong(ctx, db, "1"); err != nil || string(s.Manifest) != `{"id":"1","lyricOffsetMs":-250}` {
 		t.Errorf("after rescan = %s %v", s.Manifest, err)
 	}
-	// A folder bundle's manifest.json holds its own nudge: the ai-separator CLI baked it in.
+	// A folder bundle's manifest.json holds its own nudge: ksong baked it in.
 	song.OwnOffset, song.Size = true, 3
 	if err := PutSong(ctx, db, song); err != nil {
 		t.Fatal(err)
@@ -225,32 +225,6 @@ func TestSearchFilters(t *testing.T) {
 		slices.Sort(ids)
 		if !slices.Equal(ids, tc.want) {
 			t.Errorf("SearchSongs(%q, %+v) = %q, want %q", tc.q, tc.f, ids, tc.want)
-		}
-	}
-}
-
-func TestSongBySource(t *testing.T) {
-	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	for _, s := range []Song{
-		{ID: "saved", Path: "/m/saved.ksong", Manifest: []byte(`{"source":{"type":"external_adapter","reference":"https://www.youtube.com/watch?v=abc"}}`)},
-		{ID: "local", Path: "/m/local.mp3", Manifest: []byte(`{"source":{"type":"local_folder","reference":"/m/local.mp3"}}`)},
-		{ID: "bare", Path: "/m/bare.mp3", Manifest: []byte(`{}`)},
-	} {
-		if err := PutSong(ctx, db, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if id, err := SongBySource(ctx, db, "https://www.youtube.com/watch?v=abc"); err != nil || id != "saved" {
-		t.Errorf("SongBySource = %q %v, want saved", id, err)
-	}
-	for _, ref := range []string{"https://www.youtube.com/watch?v=xyz", ""} {
-		if id, err := SongBySource(ctx, db, ref); !errors.Is(err, sql.ErrNoRows) {
-			t.Errorf("SongBySource(%q) = %q %v, want sql.ErrNoRows", ref, id, err)
 		}
 	}
 }

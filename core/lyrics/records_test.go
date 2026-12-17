@@ -151,41 +151,12 @@ func TestClustersRetries(t *testing.T) {
 	}
 }
 
-func TestClusterFor(t *testing.T) {
-	words := func(id string) *Lyrics { return &Lyrics{TimingGranularity: "word", Lines: []Line{{ID: id}}} }
-	edge := Record{ID: "edge", DurationMs: 292000, Synced: syntheticLRC(0, 2), Words: words("edge")}
-	line := Record{ID: "line", DurationMs: 294500, Synced: syntheticLRC(0, 2)}
-	exact := Record{ID: "exact", DurationMs: 295000, Synced: syntheticLRC(0, 2), Words: words("exact")}
-	for _, tc := range []struct {
-		records  []Record
-		upload   int64
-		id, kind string
-	}{
-		{[]Record{edge, line, exact}, 295000, "exact", "word"}, // the best record is 3 s off: the upload's own
-		{[]Record{edge, line}, 295000, "line", "line"},         // no word record that long: the one that long
-		{[]Record{edge, line}, 292400, "edge", "word"},
-		{[]Record{edge, line}, 290500, "edge", "line"}, // none within 1 s: the best, line-timed
-	} {
-		r, doc := Cluster{DurationMs: 294000, Records: tc.records}.For(tc.upload)
-		if r.ID != tc.id || doc == nil || doc.TimingGranularity != tc.kind || tc.kind == "word" && doc != r.Words {
-			t.Errorf("For(%d) over %d records = %s with %v, want %s, %s-timed", tc.upload, len(tc.records), r.ID, doc, tc.id, tc.kind)
-		}
-	}
-}
-
-func TestRecordAndSearchAny(t *testing.T) {
+func TestRecord(t *testing.T) {
 	words := record(42, "Glow", "First Album", 228, 0, 3)
 	words["hasWordSync"], words["lyricsfile"] = true, wordDoc
 	answers := map[string]any{
 		"/api/get/42": words,
 		"/api/get/43": map[string]any{"id": 43, "duration": 200, "instrumental": true},
-		"/api/search?q=glow+band": []map[string]any{
-			record(1, "Glow", "A", 228, 0, 3),
-			{"id": 2, "duration": 200, "instrumental": true},
-			{"id": 3, "duration": 200, "plainLyrics": "no stamps"},
-			record(4, "Glow", "B", 229, 0, 3),
-			record(5, "Glow", "C", 230, 0, 3),
-		},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer, ok := answers[r.URL.Path+strings.TrimSuffix("?"+r.URL.RawQuery, "?")]
@@ -207,17 +178,6 @@ func TestRecordAndSearchAny(t *testing.T) {
 	for _, id := range []string{"43", "44"} { // instrumental; unknown
 		if _, err := c.Record(t.Context(), id); !errors.Is(err, ErrNoSyncedLyrics) {
 			t.Errorf("Record(%s) = %v, want ErrNoSyncedLyrics", id, err)
-		}
-	}
-
-	for limit, want := range map[int][]string{2: {"1", "4"}, 0: {"1", "4", "5"}, 10: {"1", "4", "5"}} {
-		records, err := c.SearchAny(t.Context(), "glow band", limit)
-		var ids []string
-		for _, r := range records {
-			ids = append(ids, r.ID)
-		}
-		if err != nil || !slices.Equal(ids, want) {
-			t.Errorf("SearchAny(limit %d) = %v, %v; want %v", limit, ids, err, want)
 		}
 	}
 }

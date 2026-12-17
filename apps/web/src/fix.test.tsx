@@ -6,19 +6,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
-import {
-  api,
-  type CatalogEntry,
-  catalogCandidatesQuery,
-  type LyricsCandidate,
-  lyricsCandidatesQuery,
-  type OnlineCandidate,
-  songQuery,
-} from './api';
-import { reviewReason, ReviewSheet, SongOptions, useSongInStep } from './fix';
+import { api, type LyricsCandidate, lyricsCandidatesQuery, songQuery } from './api';
+import { needsReview, reviewReason, ReviewSheet, useSongInStep } from './fix';
 import { library } from './mock';
 
-// Invented songs, records and uploads.
+// Invented songs and records.
 const song: Manifest = {
   ...library[0]!,
   id: 's-1',
@@ -49,16 +41,11 @@ test('the reason names the warnings, then how much word sync kept and how far it
   ]);
 });
 
-/** Renders `ui` over a query cache holding {@link song}, `records` and `uploads`. */
-function renderWith(
-  ui: ReactNode,
-  records: LyricsCandidate[] = [],
-  uploads: OnlineCandidate[] = [],
-) {
+/** Renders `ui` over a query cache holding {@link song} and `records`. */
+function renderWith(ui: ReactNode, records: LyricsCandidate[] = []) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(songQuery(song.id).queryKey, song);
   client.setQueryData(lyricsCandidatesQuery(song.id).queryKey, records);
-  client.setQueryData(catalogCandidatesQuery('the-inventions-paper-comet').queryKey, uploads);
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>{ui}</ToastProvider>
@@ -90,14 +77,6 @@ async function calling(run: () => Promise<void>, data?: unknown, status = 202) {
   }
 }
 
-const sent = () => (api.POST as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
-const job = {
-  id: 'dl-1',
-  type: 'offline_download',
-  status: 'queued',
-  catalogId: 'the-inventions-paper-comet',
-};
-
 const reviewSheet = (
   <ReviewSheet songId={song.id} title={song.title} trigger={<Button aria-label="Review it" />}>
     Review
@@ -112,9 +91,9 @@ test('the Review sheet shows the reason and how to re-sync; Looks good marks the
   renderWith(reviewSheet);
   const sheet = await openReview();
   expect(sheet.getByText('53 of 68 lines word-synced; lyrics moved −1.4 s')).toBeTruthy();
-  // Word sync is the ai-separator CLI's: the sheet only says how to run it.
+  // Word sync is ksong's: the sheet only says how to run it.
   expect(sheet.queryByRole('button', { name: /Re-sync/ })).toBeNull();
-  expect(sheet.getByText('ai-separator --resync')).toBeTruthy();
+  expect(sheet.getByText('ksong separate --resync')).toBeTruthy();
 
   const calls = await calling(
     async () => {
@@ -158,9 +137,10 @@ test('Try other lyrics lists the LRCLIB records; picking one replaces the lyrics
       expect(list.getByText('3:49 · 36 lines · word-timed')).toBeTruthy();
       fireEvent.click(list.getByRole('button', { name: /^Live at the Pier/ }));
       expect(await screen.findByText('Saved the new lyrics')).toBeTruthy();
-      expect(
-        screen.getByText('Word-sync them with ai-separator --resync on the song’s folder.'),
-      ).toBeTruthy();
+      const hint = screen.getByText('ksong separate --resync', { selector: 'code' }).parentElement;
+      expect(hint?.textContent).toBe(
+        'Word-sync them with ksong separate --resync on the song’s folder.',
+      );
     },
     undefined,
     204,
@@ -202,32 +182,17 @@ test('Use my .lrc sends the file; a file the server refuses says why', async () 
   expect(screen.getByText('Couldn’t use these lyrics')).toBeTruthy();
 });
 
-const entry: CatalogEntry = {
-  id: 'the-inventions-paper-comet',
-  title: 'Paper Comet',
-  artist: 'The Inventions',
-  genres: [],
-  duet: false,
-  packs: ['mine'],
-  status: 'ready',
-  songId: song.id,
-};
-const options = <SongOptions entry={entry} songId={song.id} />;
-const openMenu = async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'More for Paper Comet' }));
-  return within(await screen.findByRole('dialog', { name: 'Paper Comet' }));
-};
-
-test('Remove from library asks first, then removes the song', async () => {
-  renderWith(options);
+test('Remove from library asks first, then moves the song to the folder’s trash', async () => {
+  renderWith(reviewSheet);
   const calls = await calling(
     async () => {
-      fireEvent.click((await openMenu()).getByRole('button', { name: 'Remove from library' }));
+      fireEvent.click((await openReview()).getByRole('button', { name: 'Remove from library' }));
       const confirm = await screen.findByRole('dialog', { name: 'Remove Paper Comet?' });
+      expect(confirm.textContent).toContain('.encore-trash');
       fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
       expect(api.DELETE).not.toHaveBeenCalled();
 
-      fireEvent.click((await openMenu()).getByRole('button', { name: 'Remove from library' }));
+      fireEvent.click((await openReview()).getByRole('button', { name: 'Remove from library' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
       expect(await screen.findByText('Removed from your library')).toBeTruthy();
     },
@@ -237,59 +202,28 @@ test('Remove from library asks first, then removes the song', async () => {
   expect(calls).toEqual([['/songs/{id}', { params: { path: { id: 's-1' } } }]]);
 });
 
-test('Choose another upload lists the other uploads; picking one fetches it', async () => {
-  const uploads: OnlineCandidate[] = [
-    {
-      id: 'AbCdEfGhIjK',
-      url: 'https://www.youtube.com/watch?v=AbCdEfGhIjK',
-      title: 'Paper Comet (Audio)',
-      channel: 'The Inventions',
-      durationMs: 228_000,
-    },
-  ];
-  renderWith(options, [], uploads);
-  const calls = await calling(async () => {
-    fireEvent.click((await openMenu()).getByRole('button', { name: 'Choose another upload…' }));
-    expect(await screen.findByText('The Inventions · 3:48')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Paper Comet \(Audio\)/ }));
-    expect(await screen.findByText('Getting that upload')).toBeTruthy();
-  }, job);
-  expect(calls).toEqual([
-    [
-      '/catalog/{id}/fetch',
-      { params: { path: { id: entry.id } }, body: { videoId: 'AbCdEfGhIjK' } },
-    ],
-  ]);
-});
-
-test('Paste a YouTube link takes only a video link, and fetches that video', async () => {
-  renderWith(options);
-  const calls = await calling(async () => {
-    fireEvent.click((await openMenu()).getByRole('button', { name: 'Paste a YouTube link…' }));
-    const link = await screen.findByRole('textbox', { name: 'YouTube link' });
-    fireEvent.change(link, { target: { value: 'https://example.test/song' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Get this upload' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(sent()).toBe(0);
-
-    fireEvent.change(link, { target: { value: ' https://youtu.be/AbCdEfGhIjK?t=3 ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Get this upload' }));
-    await waitFor(() => expect(sent()).toBe(1));
-  }, job);
-  expect(calls).toEqual([
-    [
-      '/catalog/{id}/fetch',
-      { params: { path: { id: entry.id } }, body: { videoId: 'AbCdEfGhIjK' } },
-    ],
-  ]);
-});
-
-test('an entry without a song offers to pick an upload, not to remove it', async () => {
-  renderWith(<SongOptions entry={{ ...entry, status: 'unavailable', songId: undefined }} />);
-  const menu = await openMenu();
-  expect(menu.getByRole('button', { name: 'Paste a YouTube link…' })).toBeTruthy();
-  expect(menu.getByRole('button', { name: 'Choose another upload…' })).toBeTruthy();
-  expect(menu.queryByRole('button', { name: 'Remove from library' })).toBeNull();
+test('a split folder bundle needs review until checked, when word sync failed or kept too few lines', () => {
+  const bundle: Manifest = {
+    ...song,
+    source: { type: 'external_adapter', reference: 'https://example.test/watch?v=1' },
+    capabilities: { ...song.capabilities, hasThreeStems: true, hasWordSync: true },
+  };
+  // 53 of 68 lines is under 80%.
+  expect(needsReview(bundle)).toBe(true);
+  expect(needsReview({ ...bundle, reviewed: true })).toBe(false);
+  expect(needsReview({ ...bundle, alignment: { lines: 68, aligned: 60 } })).toBe(false);
+  expect(needsReview({ ...bundle, alignment: undefined })).toBe(false);
+  const failed = ['Word sync failed: the aligner ran out of memory'];
+  expect(needsReview({ ...bundle, alignment: undefined, warnings: failed })).toBe(true);
+  const lineTimed = { ...bundle.capabilities, hasWordSync: false };
+  expect(needsReview({ ...bundle, alignment: undefined, capabilities: lineTimed })).toBe(true);
+  expect(needsReview({ ...bundle, capabilities: lineTimed, assets: {} })).toBe(false);
+  // Not split yet, or not a bundle ksong made: nothing to review.
+  const unsplit = { ...bundle.capabilities, hasThreeStems: false };
+  expect(needsReview({ ...bundle, capabilities: unsplit })).toBe(false);
+  expect(needsReview({ ...bundle, source: { ...bundle.source!, type: 'local_folder' } })).toBe(
+    false,
+  );
 });
 
 function Playing({ sha }: { sha: string }) {
@@ -307,7 +241,7 @@ test('a playing song loads its lyrics again once they change', async () => {
   );
   const keys = () => invalidated.mock.calls.map(([filters]) => filters?.queryKey);
   expect(keys()).toEqual([]);
-  // The song loaded again with new lyrics, e.g. after the ai-separator CLI word-synced them.
+  // The song loaded again with new lyrics, e.g. after ksong separate --resync word-synced them.
   view.rerender(
     <QueryClientProvider client={client}>
       <Playing sha="b" />

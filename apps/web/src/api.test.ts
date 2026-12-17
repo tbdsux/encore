@@ -6,30 +6,21 @@ import { waitFor } from '@testing-library/react';
 import createClient from 'openapi-fetch';
 
 import {
-  addCatalogEntry,
+  addMusicFolder,
   api,
-  cancelJob,
-  cancelJobs,
-  type CatalogEntry,
-  catalogQuery,
   enterHostPin,
-  fetchCatalogEntry,
   fetchSystemInfo,
+  folderListingQuery,
   hostTokenMiddleware,
-  type Job,
-  jobsQuery,
-  type OnlineCandidate,
+  type MusicFolder,
+  removeMusicFolder,
   removeSong,
   replaceLyrics,
-  retryFailed,
   reviewSong,
-  savedTitle,
-  saveOffline,
   storedHostToken,
   storeHostToken,
   type SystemInfo,
   systemInfoQuery,
-  videoIdFromUrl,
 } from './api';
 
 const clientAnswering = (fetch: () => Promise<Response>) =>
@@ -38,13 +29,7 @@ const clientAnswering = (fetch: () => Promise<Response>) =>
 const info: SystemInfo = {
   protocolVersion: PROTOCOL_VERSION,
   serverVersion: '0.1.0',
-  capabilities: {
-    ytDlpAvailable: false,
-    lrclibMirrorReady: true,
-    hostPinEnabled: false,
-    guestDownloadsAllowed: true,
-  },
-  musicFolder: false,
+  capabilities: { lrclibMirrorReady: true, hostPinEnabled: false },
 };
 
 test('returns the server info when the Go core answers', async () => {
@@ -66,88 +51,8 @@ test('returns null when a static host answers with the SPA shell instead of JSON
   expect(await fetchSystemInfo(shell)).toBeNull();
 });
 
-test('getting a catalog song resolves with its job, or throws the server’s problem detail', async () => {
-  const job: Job = {
-    id: 'dl-1',
-    type: 'offline_download',
-    status: 'queued',
-    catalogId: 'abba-sos',
-  };
-  const queued = clientAnswering(async () => Response.json(job, { status: 202 }));
-  expect(await fetchCatalogEntry('abba-sos', undefined, queued)).toEqual(job);
-
-  const detail = 'Getting online songs needs yt-dlp: install it with `brew install yt-dlp`.';
-  const noYtDlp = clientAnswering(async () =>
-    Response.json({ title: 'Service Unavailable', status: 503, detail }, { status: 503 }),
-  );
-  await expect(fetchCatalogEntry('abba-sos', undefined, noYtDlp)).rejects.toThrow(detail);
-});
-
-const entry = (status: CatalogEntry['status']): CatalogEntry => ({
-  id: status,
-  title: 'SOS',
-  artist: 'ABBA',
-  genres: [],
-  duet: false,
-  packs: [],
-  status,
-});
-
-type Interval = (query: { state: { data?: CatalogEntry[] } }) => number;
-
-test('the catalog polls fast while the server is fetching a song, else slowly', () => {
-  const interval = catalogQuery().refetchInterval as Interval;
-  expect(interval({ state: {} })).toBe(30_000);
-  expect(interval({ state: { data: [entry('new'), entry('ready')] } })).toBe(30_000);
-  for (const busy of ['queued', 'fetching'] as const) {
-    expect(interval({ state: { data: [entry('ready'), entry(busy)] } })).toBe(3000);
-  }
-});
-
-test('a status filter keeps the catalog polling: it hides the songs still in the works', () => {
-  const interval = catalogQuery({ status: 'ready' }).refetchInterval as Interval;
-  expect(interval({ state: { data: [entry('ready')] } })).toBe(3000);
-});
-
-test('server info polls slowly, so a yt-dlp installed while the app is open turns Get on', () => {
+test('server info polls slowly, so a server started or stopped while the app is open shows up', () => {
   expect(systemInfoQuery.refetchInterval).toBe(30_000);
-});
-
-test('cancelling resolves with the jobs cancelled, or throws the server’s problem detail', async () => {
-  const job: Job = { id: 'dl-1', type: 'offline_download', status: 'cancelled', catalogId: 'c' };
-  const requests: string[] = [];
-  const answering = (body: unknown, status = 200) =>
-    createClient<paths>({
-      baseUrl: 'http://encore.test/api/v1',
-      fetch: async (request: Request) => {
-        requests.push(`${request.method} ${new URL(request.url).pathname} ${await request.text()}`);
-        return Response.json(body, { status });
-      },
-    });
-  expect(await cancelJob('dl-1', answering(job))).toEqual(job);
-  expect(await cancelJobs(answering({ jobs: [job] }))).toEqual([job]);
-  expect(await retryFailed(answering({ jobs: [] }))).toEqual([]);
-  expect(requests).toEqual([
-    'POST /api/v1/jobs/dl-1/cancel ',
-    'POST /api/v1/jobs/cancel {}',
-    'POST /api/v1/jobs/retry-failed ',
-  ]);
-
-  const detail = 'This job already finished.';
-  const finished = answering({ title: 'Conflict', status: 409, detail }, 409);
-  await expect(cancelJob('dl-1', finished)).rejects.toThrow(detail);
-});
-
-const job = (status: Job['status']): Job => ({ id: status, type: 'offline_download', status });
-
-test('jobs poll fast while one waits or runs, else slowly', () => {
-  const interval = jobsQuery.refetchInterval as (query: { state: { data?: Job[] } }) => number;
-  expect(interval({ state: {} })).toBe(30_000);
-  expect(interval({ state: { data: [job('done'), job('failed'), job('cancelled')] } })).toBe(
-    30_000,
-  );
-  for (const status of ['queued', 'running'] as const)
-    expect(interval({ state: { data: [job('done'), job(status)] } })).toBe(3000);
 });
 
 /** A client answering every request with `body` and `status`, noting each request in `requests`. */
@@ -161,15 +66,12 @@ const recording = (requests: string[], body: unknown, status = 200) =>
   });
 
 test('the fixes send what the server takes; a 204 resolves, a problem throws its detail', async () => {
-  const queued: Job = { id: 'dl-1', type: 'offline_download', status: 'queued', catalogId: 'c' };
   const requests: string[] = [];
   await replaceLyrics('s-1', { lrclibId: '8' }, recording(requests, null, 204));
-  await fetchCatalogEntry('glass-lantern', 'AbCdEfGhIjK', recording(requests, queued, 202));
   await reviewSong('s-1', recording(requests, null, 204));
   await removeSong('s-1', recording(requests, null, 204));
   expect(requests).toEqual([
     'PUT /api/v1/songs/s-1/lyrics {"lrclibId":"8"}',
-    'POST /api/v1/catalog/glass-lantern/fetch {"videoId":"AbCdEfGhIjK"}',
     'POST /api/v1/songs/s-1/review ',
     'DELETE /api/v1/songs/s-1 ',
   ]);
@@ -181,64 +83,61 @@ test('the fixes send what the server takes; a 204 resolves, a problem throws its
   await expect(replaceLyrics('s-1', { lrc: '[00:01.00]x' }, loose)).rejects.toThrow(detail);
 });
 
-test('a pasted link gives its video id by the server’s rule, else nothing', () => {
-  const id = 'AbCdEfGhIjK';
-  const cases: [string, string | undefined][] = [
-    [`https://www.youtube.com/watch?v=${id}`, id],
-    [`https://youtu.be/${id}?t=3`, id],
-    [`https://music.youtube.com/watch?v=${id}&a=b`, id],
-    [` youtube.com/watch?v=${id} `, id], // Go's url.Parse takes it as a path with a query
-    ['https://youtu.be/-2Bc_EfGhIj', '-2Bc_EfGhIj'],
-    [`youtu.be/${id}`, undefined], // no scheme, so no host
-    [id, undefined],
-    ['https://www.youtube.com/watch?v=../../etc/passwd/x', undefined],
-    ['https://example.test/song', undefined],
-    ['not a url %', undefined],
-  ];
-  for (const [raw, want] of cases) expect([raw, videoIdFromUrl(raw)]).toEqual([raw, want]);
-});
+const folder: MusicFolder = {
+  id: 'f2',
+  path: '/Volumes/Party/Karaoke',
+  pinned: false,
+  connected: true,
+  songs: 0,
+};
 
-test('adding an LRCLIB song resolves with its catalog entry, or throws the server’s problem detail', async () => {
-  const added: CatalogEntry = {
-    ...entry('queued'),
-    id: 'inventions-glass-lantern',
-    packs: ['mine'],
-  };
+test('music folders are added and removed; a refused one throws the server’s reason', async () => {
   const requests: string[] = [];
-  expect(await addCatalogEntry('101', recording(requests, added, 201))).toEqual(added);
-  // The catalog already had it: its entry, as it is.
-  expect(await addCatalogEntry('101', recording(requests, entry('ready')))).toEqual(entry('ready'));
+  expect(await addMusicFolder(folder.path, recording(requests, folder, 201))).toEqual(folder);
+  await removeMusicFolder('f2', recording(requests, null, 204));
   expect(requests).toEqual([
-    'POST /api/v1/catalog/entries {"lrclibId":"101"}',
-    'POST /api/v1/catalog/entries {"lrclibId":"101"}',
+    'POST /api/v1/library/folders {"path":"/Volumes/Party/Karaoke"}',
+    'DELETE /api/v1/library/folders/f2 ',
   ]);
 
-  const detail = 'LRCLIB has no record 999.';
-  const unknown = recording([], { title: 'Not Found', status: 404, detail }, 404);
-  await expect(addCatalogEntry('999', unknown)).rejects.toThrow(detail);
+  const inside = 'This folder is inside /Users/dana/Music, which is scanned already.';
+  const refused = recording([], { title: 'Bad Request', status: 400, detail: inside }, 400);
+  await expect(addMusicFolder('/Users/dana/Music/Duets', refused)).rejects.toThrow(inside);
+  const pinned = 'This folder is set when Encore starts, so it can’t be removed here.';
+  const conflict = recording([], { title: 'Conflict', status: 409, detail: pinned }, 409);
+  await expect(removeMusicFolder('f1', conflict)).rejects.toThrow(pinned);
 });
 
-test('Save Offline of a track the library has says so instead of saving it again', async () => {
-  const track: OnlineCandidate = {
-    id: 'yt-1',
-    title: 'Glass Lantern',
-    url: 'https://example.test/watch?v=1',
-    durationMs: 228_000,
-    karaokeVideo: false,
-  };
-  const saved: Job = { id: 'dl-1', type: 'offline_download', status: 'queued' };
-  const existing: Job = { ...saved, status: 'done', songId: 's-1', existing: true };
-  const requests: string[] = [];
+test('under the host PIN, a guest’s folder change says only the host can make it', async () => {
+  const detail = 'The host PIN is on: only the host can do that.';
+  const forbidden = recording([], { title: 'Forbidden', status: 403, detail }, 403);
+  const hostOnly = 'The host PIN is on: only the host can change music folders.';
+  await expect(addMusicFolder(folder.path, forbidden)).rejects.toThrow(hostOnly);
+  await expect(removeMusicFolder('f2', forbidden)).rejects.toThrow(hostOnly);
+});
 
-  expect(savedTitle(await saveOffline(track, recording(requests, saved, 202)))).toBe(
-    'Saved to your library',
-  );
-  expect(savedTitle(await saveOffline(track, recording(requests, existing)))).toBe(
-    'Already in your library',
-  );
-  expect(requests[0]).toBe(
-    'POST /api/v1/downloads {"url":"https://example.test/watch?v=1","karaokeVideo":false}',
-  );
+test('the folder browser asks the server, for the places without a path; only the host may', async () => {
+  const get = spyOn(api, 'GET').mockResolvedValue({
+    data: { path: '', folders: [{ name: 'Home', path: '/Users/dana' }] },
+    response: new Response(),
+  } as never);
+  try {
+    const browse = folderListingQuery('').queryFn as () => Promise<unknown>;
+    expect(await browse()).toEqual({ path: '', folders: [{ name: 'Home', path: '/Users/dana' }] });
+    await (folderListingQuery('/Users/dana').queryFn as () => Promise<unknown>)();
+    expect(get.mock.calls as unknown).toEqual([
+      ['/library/browse', { params: { query: { path: undefined } } }],
+      ['/library/browse', { params: { query: { path: '/Users/dana' } } }],
+    ]);
+
+    get.mockResolvedValue({
+      error: { title: 'Forbidden', status: 403 },
+      response: new Response(null, { status: 403 }),
+    } as never);
+    await expect(browse()).rejects.toThrow('only the host can change music folders');
+  } finally {
+    get.mockRestore();
+  }
 });
 
 const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -270,7 +169,7 @@ test('an aging host token is renewed, and dropped when the server no longer take
     response: new Response(),
   } as never);
   storeHostToken({ token: 'h1', expiresAt: inHours(2) });
-  const request = new Request('http://encore.test/api/v1/jobs/retry-failed', { method: 'POST' });
+  const request = new Request('http://encore.test/api/v1/library/folders', { method: 'POST' });
   await hostTokenMiddleware.onRequest!({ request } as never);
   expect(request.headers.get('Authorization')).toBe('Bearer h1');
   await waitFor(() => expect(storedHostToken()).toEqual(fresh));
@@ -282,7 +181,7 @@ test('an aging host token is renewed, and dropped when the server no longer take
   await new Promise((settled) => setTimeout(settled)); // the renewal's single flight lands
   post.mockResolvedValueOnce({ response: new Response(null, { status: 400 }) } as never);
   storeHostToken({ token: 'h1', expiresAt: inHours(2) });
-  const again = new Request('http://encore.test/api/v1/jobs/retry-failed', { method: 'POST' });
+  const again = new Request('http://encore.test/api/v1/library/folders', { method: 'POST' });
   await hostTokenMiddleware.onRequest!({ request: again } as never);
   await waitFor(() => expect(storedHostToken()).toBeUndefined());
   post.mockRestore();

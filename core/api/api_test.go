@@ -5,15 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/encore-karaoke/encore/core/index"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 var web = fstest.MapFS{
@@ -42,88 +38,9 @@ func TestSystemInfo(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	caps, _ := body["capabilities"].(map[string]any)
-	for _, key := range []string{"ytDlpAvailable", "lrclibMirrorReady", "hostPinEnabled"} {
-		if caps[key] != false {
-			t.Errorf("capabilities.%s = %v, want false", key, caps[key])
-		}
+	if len(caps) != 2 || caps["lrclibMirrorReady"] != false || caps["hostPinEnabled"] != false {
+		t.Errorf("capabilities = %v, want lrclibMirrorReady and hostPinEnabled, both false", caps)
 	}
-	if caps["guestDownloadsAllowed"] != true { // with the host PIN off, anyone may save
-		t.Errorf("capabilities.guestDownloadsAllowed = %v, want true", caps["guestDownloadsAllowed"])
-	}
-	if body["musicFolder"] != false || body["ytDlpVersion"] != nil {
-		t.Errorf("without tools: musicFolder %v, ytDlpVersion %v", body["musicFolder"], body["ytDlpVersion"])
-	}
-}
-
-func TestSystemInfoWithTools(t *testing.T) {
-	fakeYtDlp(t)
-	online := sources.NewYtDlp(t.TempDir())
-	rec := get(t, New(Options{Online: online, Songs: testDB(t), Library: t.TempDir}), "/api/v1/system/info")
-	var info SystemInfo
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatal(err)
-	}
-	if !info.Capabilities.YtDlpAvailable || info.YtDlpVersion != "2026.11.01" || !info.MusicFolder {
-		t.Errorf("system info = %+v", info)
-	}
-}
-
-func TestSystemInfoFolder(t *testing.T) {
-	db := testDB(t)
-	file := filepath.Join(t.TempDir(), "song.mp3")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// An empty mount point of a drive the index holds songs from is not the music folder.
-	unmounted := t.TempDir()
-	if err := index.PutSong(t.Context(), db, index.Song{ID: "01JF8Z5Q4N2V7XK3M9T6R8W0YD", Path: filepath.Join(unmounted, "Song.mp3"), Title: "Song", Manifest: []byte("{}")}); err != nil {
-		t.Fatal(err)
-	}
-	for dir, want := range map[string]bool{
-		"":                                      false,
-		file:                                    false,
-		filepath.Join(t.TempDir(), "unplugged"): false,
-		unmounted:                               false,
-		t.TempDir():                             true,
-		filepath.Dir(file):                      true,
-	} {
-		if info := systemInfo(t.Context(), Options{Songs: db, Library: func() string { return dir }}); info.MusicFolder != want {
-			t.Errorf("systemInfo(%q).MusicFolder = %v, want %v", dir, info.MusicFolder, want)
-		}
-	}
-	if info := systemInfo(t.Context(), Options{Library: t.TempDir}); info.MusicFolder {
-		t.Error("a music folder without a library index can't be saved into")
-	}
-}
-
-// fakeYtDlp puts a stand-in yt-dlp alone on PATH: it knows --version and --dump-json, finds
-// Quorple's Zib Zab (fakeLRCLIB's record) for every search, and writes a download (-x for audio,
-// else video) where -o says.
-func fakeYtDlp(t *testing.T) {
-	t.Helper()
-	dir := t.TempDir()
-	script := `#!/bin/sh
-case "$1" in
---version) echo 2026.11.01; exit ;;
---dump-json) echo '{"title":"Band - Song (Official Video)","channel":"BandVEVO","duration":12}'; exit ;;
---flat-playlist) echo '{"entries":[{"id":"AAAAAAAAAAA","title":"Zib Zab","channel":"Quorple - Topic","duration":200},
-	{"id":"BBBBBBBBBBB","title":"Quorple - Zib Zab (Official Video)","channel":"Quorple","duration":201},
-	{"id":"CCCCCCCCCCC","title":"Zib Zab (Karaoke Version)","channel":"Sing King","duration":200}]}'; exit ;;
-esac
-ext=mp4
-while [ $# -gt 0 ]; do
-	case "$1" in
-	-x) ext=m4a ;;
-	-o) out=$2 ;;
-	esac
-	shift
-done
-echo media > "${out%.%(ext)s}.$ext"
-`
-	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0o700); err != nil { //nolint:gosec // a test stand-in for yt-dlp
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
 }
 
 func TestSPA(t *testing.T) {

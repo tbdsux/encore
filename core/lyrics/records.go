@@ -34,10 +34,6 @@ type Cluster struct {
 // clusterGapMs is how far apart two records' lengths may be and still time one recording.
 const clusterGapMs = 2000
 
-// wordGapMs is how far an upload's length may be from a word-timed record's for its word timing
-// to be kept: the ai-separator CLI keeps word documents as they are, without aligning them.
-const wordGapMs = 1000
-
 // consensusLines is how many first line stamps the timing consensus compares.
 const consensusLines = 10
 
@@ -153,21 +149,6 @@ func rankRecords(records []Record) []Record {
 	return records
 }
 
-// For returns the record of the cluster whose lyrics suit an upload uploadMs long, and those
-// lyrics: the best word-timed record within 1 s of it, else the best record within 1 s, else the
-// best one, as line-timed lyrics. A cluster spans 4 s, so its best record may be another edit.
-func (c Cluster) For(uploadMs int64) (Record, *Lyrics) {
-	near := func(r Record) bool { return abs(r.DurationMs-uploadMs) <= wordGapMs }
-	if i := slices.IndexFunc(c.Records, func(r Record) bool { return r.Words != nil && near(r) }); i >= 0 {
-		return c.Records[i], c.Records[i].Words
-	}
-	r := c.Records[0]
-	if i := slices.IndexFunc(c.Records, near); i >= 0 {
-		r = c.Records[i]
-	}
-	return r, Parse(r.Synced, uploadMs)
-}
-
 // Record returns one LRCLIB record (GET /api/get/{id}), or ErrNoSyncedLyrics when LRCLIB has no
 // such record or it has no synced lyrics.
 func (c *LRCLIB) Record(ctx context.Context, id string) (Record, error) {
@@ -180,20 +161,6 @@ func (c *LRCLIB) Record(ctx context.Context, id string) (Record, error) {
 		return Record{}, ErrNoSyncedLyrics
 	}
 	return records[0], nil
-}
-
-// SearchAny runs a free-text search and returns its synced records, at most limit of them when
-// limit is positive.
-func (c *LRCLIB) SearchAny(ctx context.Context, q string, limit int) ([]Record, error) {
-	results, err := c.search(ctx, url.Values{"q": {q}})
-	if err != nil {
-		return nil, err
-	}
-	records := syncedRecords(results)
-	if limit > 0 && len(records) > limit {
-		records = records[:limit]
-	}
-	return records, nil
 }
 
 // syncedRecords returns the results that hold synced lines and are not instrumental, as Records.
@@ -266,7 +233,7 @@ func ParseLyricsfile(doc string, durationMs int64) (*Lyrics, string, error) {
 		}
 		words := slices.DeleteFunc(l.Words, func(w lyricsfileWord) bool { return strings.TrimSpace(w.Text) == "" })
 		// A word runs from where it starts in the line to where the next one does, so tokens keep
-		// their trailing space and punctuation, as the ai-separator CLI's do, and join back into the line.
+		// their trailing space and punctuation, as ksong's do, and join back into the line.
 		cuts, at := []int{}, 0
 		for _, w := range words {
 			word := strings.TrimSpace(w.Text)

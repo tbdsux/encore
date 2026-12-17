@@ -3,7 +3,6 @@
   "settings": {
     "fairRotation": true,
     "hostPinEnabled": false,
-    "allowGuestDownloads": false,
     "stageTheme": "lyrics_first"
   },
   "guests": [
@@ -31,16 +30,9 @@
       "id": "q4",
       "guestId": "g2",
       "singerName": "Ada",
-      "sourceType": "online_live",
-      "onlineCandidate": {
-        "id": "dQw4w9WgXcQ",
-        "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "title": "Live One",
-        "channel": "Chan",
-        "durationMs": 200000
-      },
-      "title": "Live One",
-      "artist": "Chan",
+      "songId": "s2",
+      "title": "Song s2",
+      "artist": "Artist",
       "keyShift": -2,
       "vocalPreset": "full_backing"
     }
@@ -49,7 +41,6 @@
     "id": "q3",
     "guestId": "g2",
     "singerName": "Ada",
-    "sourceType": "local",
     "songId": "s1",
     "title": "Song s1",
     "artist": "Artist",

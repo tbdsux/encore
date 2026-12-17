@@ -1,6 +1,6 @@
 //go:build !darwin && !linux
 
-package sources
+package library
 
 import (
 	"io/fs"

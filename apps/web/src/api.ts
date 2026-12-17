@@ -5,7 +5,6 @@ import createClient, { type Middleware } from 'openapi-fetch';
 import type { QueueItem } from './room';
 
 export type SystemInfo = components['schemas']['SystemInfo'];
-export type OnlineCandidate = components['schemas']['OnlineCandidate'];
 export type AuthToken = components['schemas']['AuthToken'];
 
 /** Typed `/api/v1` client; the Vite dev server proxies it to the Go core on :8080. */
@@ -103,7 +102,7 @@ export async function fetchSystemInfo(client = api): Promise<SystemInfo | null> 
 }
 
 /**
- * Polls every 30 s, so a tool installed or removed while Encore is open shows up: the desktop
+ * Polls every 30 s, so a server started or stopped while Encore is open shows up: the desktop
  * webview refetches on no app switch.
  */
 export const systemInfoQuery = queryOptions({
@@ -116,8 +115,10 @@ export const systemInfoQuery = queryOptions({
 export type SongFilter = { genre?: string; decade?: string; duet?: boolean };
 
 /**
- * Library songs that pass `filter` and match every word of `q`; all of them, by artist, when `q`
- * is empty.
+ * Library songs that pass `filter` and match every word of `q`, all of them by artist when `q` is
+ * empty, with the ids of those whose folder is not connected (`offline`). Polls every 10 s, as
+ * often as the server rescans its folders: songs ksong saves and drives plugged in or out show up
+ * on their own.
  */
 export const songSearchQuery = (q: string, filter: SongFilter = {}) =>
   queryOptions({
@@ -127,26 +128,9 @@ export const songSearchQuery = (q: string, filter: SongFilter = {}) =>
       const { data, error } = await api.GET('/songs/search', { params: { query } });
       if (!data) throw new Error(error?.detail ?? 'Library search failed.');
       // openapi-fetch maps schema tuples (`singers`) to plain arrays; the JSON is the same.
-      return data.songs as Manifest[];
+      return { songs: data.songs as Manifest[], offline: data.offline };
     },
-  });
-
-/** How online search looks for songs: karaoke videos, or original songs paired with LRCLIB lyrics. */
-export type OnlineMode = 'karaoke' | 'original';
-
-/** Online tracks for `q`. */
-export const onlineSearchQuery = (q: string, onlineMode: OnlineMode) =>
-  queryOptions({
-    queryKey: ['songs', 'online', q, onlineMode],
-    queryFn: async () => {
-      const query = { q, scope: 'online', onlineMode, limit: 20 } as const;
-      const { data, error } = await api.GET('/songs/search', { params: { query } });
-      if (!data) throw new Error(error?.detail ?? 'Online search failed.');
-      return data.online;
-    },
-    enabled: q !== '',
-    staleTime: 10 * 60_000,
-    retry: false,
+    refetchInterval: 10_000,
   });
 
 /** A library song's manifest. */
@@ -169,142 +153,13 @@ export async function saveLyricOffset(id: string, lyricOffsetMs: number): Promis
   if (error) throw new Error(error.detail ?? 'Could not save the lyric timing.');
 }
 
-/**
- * Saves an online track into the library (Save Offline), a karaoke video with its video; resolves
- * with its job, `existing` when the library already had the track.
- */
-export async function saveOffline(track: OnlineCandidate, client = api): Promise<Job> {
-  const body = { url: track.url, karaokeVideo: track.karaokeVideo };
-  const { data, error } = await client.POST('/downloads', { body });
-  if (!data) throw new Error(error?.detail ?? 'Could not save this song.');
-  return data;
-}
-
-/** What Save Offline did with a track, for its toast. */
-export const savedTitle = (job: Job) =>
-  job.existing ? 'Already in your library' : 'Saved to your library';
-
-export type CatalogEntry = components['schemas']['CatalogEntry'];
-export type CatalogPack = components['schemas']['CatalogPack'];
-export type CatalogPackFile = components['schemas']['CatalogPackFile'];
-export type CatalogStatus = components['schemas']['CatalogStatus'];
-export type Job = components['schemas']['Job'];
-
-/** Narrows the catalog (`GET /catalog`): words of `q`, one pack, one status. */
-export type CatalogFilter = { q?: string; pack?: string; status?: CatalogStatus };
-
-/** The catalog's packs: curated, then the user's own. */
-export const catalogPacksQuery = queryOptions({
-  queryKey: ['catalog', 'packs'],
-  queryFn: async () => {
-    const { data, error } = await api.GET('/catalog/packs');
-    if (!data) throw new Error(error?.detail ?? 'Could not load the catalog packs.');
-    return data.packs;
-  },
-});
-
-/** Statuses the server is still working on. */
-const BUSY = new Set<CatalogStatus>(['queued', 'fetching']);
-
-/**
- * Catalog songs that pass `filter`. Polls every 3 s while any of them is being fetched, and always
- * under a status filter, which hides the songs still in the works until they finish; else every
- * 30 s, to see fetches another device started and songs the ai-separator CLI split.
- */
-export const catalogQuery = (filter: CatalogFilter = {}) => {
-  const query = { ...filter, q: filter.q?.trim() || undefined };
-  return queryOptions({
-    queryKey: ['catalog', 'entries', query],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/catalog', { params: { query } });
-      if (!data) throw new Error(error?.detail ?? 'Catalog search failed.');
-      return data.entries;
-    },
-    refetchInterval: ({ state }) =>
-      query.status || state.data?.some((entry) => BUSY.has(entry.status)) ? 3000 : 30_000,
-  });
-};
-
-export type CatalogMore = components['schemas']['CatalogMore'];
-
-/**
- * Songs LRCLIB has synced lyrics for that match `q`, beyond the catalog (`GET /catalog/more`); a
- * `catalogId` marks one the catalog has. Asks nothing for a `q` under 2 characters.
- */
-export const catalogMoreQuery = (q: string) =>
-  queryOptions({
-    queryKey: ['catalog', 'more', q.trim()],
-    queryFn: async () => {
-      const query = { q: q.trim() };
-      const { data, error } = await api.GET('/catalog/more', { params: { query } });
-      if (!data) throw new Error(error?.detail ?? 'Could not search LRCLIB.');
-      return data.results;
-    },
-    enabled: q.trim().length >= 2,
-    staleTime: 10 * 60_000,
-    retry: false,
-  });
-
-/**
- * Adds an LRCLIB song (`lrclibId` of a {@link CatalogMore}) to the catalog, in pack `mine`, and
- * queues its fetch; resolves with its entry, or with the one the catalog already had.
- */
-export async function addCatalogEntry(lrclibId: string, client = api): Promise<CatalogEntry> {
-  const { data, error } = await client.POST('/catalog/entries', { body: { lrclibId } });
-  if (!data) throw new Error(error?.detail ?? 'Could not add this song.');
-  return data;
-}
-
-/**
- * Fetches a catalog song into the library; resolves with its download job. With
- * `videoId` it downloads that upload, replacing the song the entry has.
- */
-export async function fetchCatalogEntry(id: string, videoId?: string, client = api): Promise<Job> {
-  const { data, error } = await client.POST('/catalog/{id}/fetch', {
-    params: { path: { id } },
-    body: videoId ? { videoId } : undefined,
-  });
-  if (!data) throw new Error(error?.detail ?? 'Could not get this song.');
-  return data;
-}
-
-/** Other uploads of a catalog song, best first, without the one its song came from. */
-export const catalogCandidatesQuery = (id: string) =>
-  queryOptions({
-    queryKey: ['catalog', 'candidates', id],
-    queryFn: async () => {
-      const { data, error } = await api.GET('/catalog/{id}/candidates', {
-        params: { path: { id } },
-      });
-      if (!data) throw new Error(error?.detail ?? 'Could not look for other uploads.');
-      return data.results;
-    },
-    retry: false,
-  });
-
-/**
- * The video id of a YouTube link (`watch?v=` or `youtu.be/`), by the server's rule
- * (`sources.IDFromURL`); `undefined` for anything else.
- */
-export function videoIdFromUrl(raw: string): string | undefined {
-  let url: URL;
-  try {
-    // A base: Go's url.Parse takes a link without a scheme too, as a path (so no youtu.be host).
-    url = new URL(raw.trim(), 'http://relative.invalid/');
-  } catch {
-    return undefined;
-  }
-  const id = url.host === 'youtu.be' ? url.pathname.slice(1) : url.searchParams.get('v');
-  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : undefined;
-}
-
-/** Removes a library song: its bundle moves to the music folder's `.encore-trash`. */
+/** Removes a library song: its bundle moves to `.encore-trash` in its music folder. */
 export async function removeSong(id: string, client = api): Promise<void> {
   const { error, response } = await client.DELETE('/songs/{id}', { params: { path: { id } } });
   if (!response.ok) throw new Error(error?.detail ?? 'Could not remove this song.');
 }
 
-/** Marks a song's lyrics as checked (Looks good): the catalog counts it as ready. */
+/** Marks a song's lyrics as checked (Looks good): it no longer shows Needs review. */
 export async function reviewSong(id: string, client = api): Promise<void> {
   const { error, response } = await client.POST('/songs/{id}/review', {
     params: { path: { id } },
@@ -330,7 +185,7 @@ export const lyricsCandidatesQuery = (id: string) =>
 
 /**
  * Replaces a song's lyrics with an LRCLIB record or the text of an `.lrc` file, line-timed until
- * the ai-separator CLI word-syncs them.
+ * `ksong separate --resync` word-syncs them.
  */
 export async function replaceLyrics(
   id: string,
@@ -344,125 +199,67 @@ export async function replaceLyrics(
   if (!response.ok) throw new Error(error?.detail ?? 'Could not replace the lyrics.');
 }
 
-/** Makes an empty pack of the user's own; resolves with it. */
-export async function createCatalogPack(title: string, client = api): Promise<CatalogPack> {
-  const { data, error } = await client.POST('/catalog/packs', { body: { title } });
-  if (!data) throw new Error(error?.detail ?? 'Could not make this pack.');
-  return data;
-}
+export type MusicFolder = components['schemas']['MusicFolder'];
 
-/** Renames a pack the user made; resolves with it. */
-export async function renameCatalogPack(
-  pack: string,
-  title: string,
-  client = api,
-): Promise<CatalogPack> {
-  const { data, error } = await client.PATCH('/catalog/packs/{pack}', {
-    params: { path: { pack } },
-    body: { title },
-  });
-  if (!data) throw new Error(error?.detail ?? 'Could not rename this pack.');
-  return data;
-}
+/** What a 403 means for the music folders: the Host PIN is on and this browser isn't the host. */
+const HOST_ONLY = 'The host PIN is on: only the host can change music folders.';
 
-/** Makes a pack of the user's own from the text of a pack file; resolves with it. */
-export async function importCatalogPack(text: string, client = api): Promise<CatalogPack> {
-  let body: CatalogPackFile;
-  try {
-    body = JSON.parse(text) as CatalogPackFile; // the server checks the rest
-  } catch {
-    throw new Error('This file is not a pack: it is not JSON.');
-  }
-  const { data, error } = await client.POST('/catalog/packs/import', { body });
-  if (!data) throw new Error(error?.detail ?? 'Could not import this pack.');
-  return data;
-}
+/** The server's reason a folder request failed, else `fallback`. */
+const folderProblem = (response: Response, detail: string | undefined, fallback: string) =>
+  new Error(response.status === 403 ? HOST_ONLY : (detail ?? fallback));
 
-/** Where one of the user's packs downloads as a pack file. */
-export const exportUrl = (pack: string) =>
-  `/api/v1/catalog/packs/${encodeURIComponent(pack)}/export`;
-
-/** Deletes a pack the user made; its songs stay in their other packs and the library. */
-export async function deleteCatalogPack(pack: string, client = api): Promise<void> {
-  const { error, response } = await client.DELETE('/catalog/packs/{pack}', {
-    params: { path: { pack } },
-  });
-  if (!response.ok) throw new Error(error?.detail ?? 'Could not delete this pack.');
-}
-
-/** Puts a catalog song in a pack the user made (`inPack`), or takes it out of one, or of `mine`. */
-export async function setInPack(
-  pack: string,
-  id: string,
-  inPack: boolean,
-  client = api,
-): Promise<void> {
-  const params = { path: { pack, id } };
-  const { error, response } = inPack
-    ? await client.PUT('/catalog/packs/{pack}/entries/{id}', { params })
-    : await client.DELETE('/catalog/packs/{pack}/entries/{id}', { params });
-  if (!response.ok) throw new Error(error?.detail ?? 'Could not change this pack.');
-}
-
-/** Fetches every song of a catalog pack not yet in the library; resolves with the jobs queued. */
-export async function fetchCatalogPack(pack: string, client = api): Promise<Job[]> {
-  const { data, error } = await client.POST('/catalog/packs/{pack}/fetch', {
-    params: { path: { pack } },
-  });
-  if (!data) throw new Error(error?.detail ?? 'Could not get this pack.');
-  return data.jobs;
-}
-
-/** Jobs still to run or running. */
-export const isActive = (job: Job) => job.status === 'queued' || job.status === 'running';
-
-/** Recent download jobs, newest first; polls every 3 s while any is queued or running. */
-export const jobsQuery = queryOptions({
-  queryKey: ['jobs'],
+/** The music folders the library scans: the pinned ones (set at startup) first. */
+export const musicFoldersQuery = queryOptions({
+  queryKey: ['library', 'folders'],
   queryFn: async () => {
-    const { data, error } = await api.GET('/jobs');
-    if (!data) throw new Error(error?.detail ?? 'Could not load the jobs.');
-    return data.jobs;
+    const { data, error, response } = await api.GET('/library/folders');
+    if (!data) throw folderProblem(response, error?.detail, 'Could not load the music folders.');
+    return data.folders;
   },
-  refetchInterval: ({ state }) => (state.data?.some(isActive) ? 3000 : 30_000),
 });
 
-/** Cancels a queued or running job; resolves with it, cancelled. */
-export async function cancelJob(id: string, client = api): Promise<Job> {
-  const { data, error } = await client.POST('/jobs/{id}/cancel', { params: { path: { id } } });
-  if (!data) throw new Error(error?.detail ?? 'Could not cancel this job.');
+/** Adds a music folder, which the server scans at once; throws why it can't (`detail`). */
+export async function addMusicFolder(path: string, client = api): Promise<MusicFolder> {
+  const { data, error, response } = await client.POST('/library/folders', { body: { path } });
+  if (!data) throw folderProblem(response, error?.detail, 'Could not add this folder.');
   return data;
 }
 
-/** Cancels every queued and running job (Stop all); resolves with the jobs cancelled. */
-export async function cancelJobs(client = api): Promise<Job[]> {
-  const { data, error } = await client.POST('/jobs/cancel', { body: {} });
-  if (!data) throw new Error(error?.detail ?? 'Could not stop the jobs.');
-  return data.jobs;
+/** Takes a music folder's songs out of the library; its files stay where they are. */
+export async function removeMusicFolder(id: string, client = api): Promise<void> {
+  const { error, response } = await client.DELETE('/library/folders/{id}', {
+    params: { path: { id } },
+  });
+  if (!response.ok) throw folderProblem(response, error?.detail, 'Could not remove this folder.');
 }
 
-/** Queues every failed job again; resolves with the jobs queued. */
-export async function retryFailed(client = api): Promise<Job[]> {
-  const { data, error } = await client.POST('/jobs/retry-failed');
-  if (!data) throw new Error(error?.detail ?? 'Could not retry the failed jobs.');
-  return data.jobs;
-}
+/**
+ * The folders inside `path` on the machine Encore runs on, to pick a music folder; with `path`
+ * empty, the places to start from (home, each drive, the whole computer).
+ */
+export const folderListingQuery = (path: string) =>
+  queryOptions({
+    queryKey: ['library', 'browse', path],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET('/library/browse', {
+        params: { query: { path: path || undefined } },
+      });
+      if (!data) throw folderProblem(response, error?.detail, 'Could not list this folder.');
+      return data;
+    },
+    retry: false,
+  });
 
 /** Synced lyrics for a queued song, or `null` when none are found. */
 export const lyricsQuery = (item: QueueItem) =>
   queryOptions({
-    queryKey: ['lyrics', item.onlineCandidate?.id ?? item.songId],
+    queryKey: ['lyrics', item.songId],
     queryFn: async (): Promise<Lyrics | null> => {
-      const online = item.onlineCandidate;
-      const { data } = online
-        ? await api.GET('/lyrics/search', {
-            params: { query: { q: online.title, durationMs: online.durationMs } },
-          })
-        : await api.GET('/songs/{id}/lyrics', { params: { path: { id: item.songId ?? '' } } });
+      const { data } = await api.GET('/songs/{id}/lyrics', {
+        params: { path: { id: item.songId } },
+      });
       return (data as Lyrics | undefined) ?? null;
     },
-    // A library song's lyrics change when the ai-separator CLI word-syncs them.
-    staleTime: item.onlineCandidate ? Infinity : 0,
   });
 
 /** A library song's notes to score singing against; `null` when it has none. */
@@ -471,22 +268,17 @@ export const pitchQuery = (item: QueueItem) =>
     queryKey: ['pitch', item.songId],
     queryFn: async (): Promise<Pitch | null> => {
       const { data } = await api.GET('/songs/{id}/pitch', {
-        params: { path: { id: item.songId ?? '' } },
+        params: { path: { id: item.songId } },
       });
       // openapi-fetch maps schema tuples (`rawContour`) to plain arrays; the JSON is the same.
       return (data as Pitch | undefined) ?? null;
     },
-    enabled: item.songId !== undefined,
   });
 
 /** Where a queued song's audio streams from. */
 export const audioUrl = (item: QueueItem): string =>
-  item.onlineCandidate
-    ? `/api/v1/live/proxy/${encodeURIComponent(item.onlineCandidate.id)}`
-    : `/api/v1/songs/${encodeURIComponent(item.songId ?? '')}/stream/base`;
+  `/api/v1/songs/${encodeURIComponent(item.songId)}/stream/base`;
 
-/** A queued song's video, played muted beside its audio: a library video song or an online karaoke video. */
+/** A queued video song's video, played muted beside its audio. */
 export const videoUrl = (item: QueueItem): string =>
-  item.onlineCandidate
-    ? `/api/v1/live/proxy/${encodeURIComponent(item.onlineCandidate.id)}?asset=video`
-    : `/api/v1/songs/${encodeURIComponent(item.songId ?? '')}/stream/video`;
+  `/api/v1/songs/${encodeURIComponent(item.songId)}/stream/video`;

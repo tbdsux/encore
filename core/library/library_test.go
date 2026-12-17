@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -162,12 +161,69 @@ func TestScan(t *testing.T) {
 	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 1 {
 		t.Errorf("an empty folder dropped its songs: %d left", len(found))
 	}
-	// Songs of another folder go when that folder is scanned.
-	if _, err := Scan(ctx, db, t.TempDir()); err != nil {
+	// Scanning another music folder leaves this one's songs alone.
+	other := t.TempDir()
+	writeSilence(t, filepath.Join(other, "Toto - Africa.wav"), 1)
+	if _, err := Scan(ctx, db, other); err != nil {
 		t.Fatal(err)
 	}
-	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 0 {
-		t.Errorf("songs of the old folder stayed: %d", len(found))
+	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 2 {
+		t.Errorf("after scanning another folder %d songs are indexed, want both folders' songs", len(found))
+	}
+}
+
+// TestSongIDsFromWholePaths checks that the same file name in two music folders makes two songs,
+// and that a song indexed with an id from its folder-relative path gets the new id, keeping its
+// lyric nudge.
+func TestSongIDsFromWholePaths(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not installed")
+	}
+	ctx := t.Context()
+	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	a, b := folderPath(t.TempDir()), folderPath(t.TempDir())
+	for _, dir := range []string{a, b} {
+		writeSilence(t, filepath.Join(dir, "Toto - Africa.wav"), 1)
+		if _, err := Scan(ctx, db, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, _ := index.SearchSongs(ctx, db, "africa", index.Filter{}, 10); len(found) != 2 {
+		t.Fatalf("the same file name in two folders made %d songs, want 2", len(found))
+	}
+
+	song := filepath.Join(a, "Toto - Africa.wav")
+	s, err := index.GetSong(ctx, db, songID(song))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(song)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := songID("Toto - Africa.wav") // the id from before
+	if err := index.PutSong(ctx, db, index.Song{
+		ID: old, Path: song, Size: info.Size(), ModTime: info.ModTime().UnixNano(),
+		Title: "Africa", Artist: "Toto", Manifest: s.Manifest,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.SetLyricOffset(ctx, db, old, 400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(ctx, db, a); err != nil {
+		t.Fatal(err)
+	}
+	var m Manifest
+	if s, err := index.GetSong(ctx, db, songID(song)); err != nil || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != 400 || m.ID != songID(song) {
+		t.Errorf("after the rescan: %s, %v; want the new id with the nudge kept", s.Manifest, err)
+	}
+	if _, err := index.GetSong(ctx, db, old); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("the old id is still indexed: %v", err)
 	}
 }
 
@@ -342,22 +398,41 @@ func TestWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	gone := filepath.Join(t.TempDir(), "Gone.wav") // a song of a folder no longer in the library
+	if err := index.PutSong(ctx, db, index.Song{ID: "gone", Path: gone, Title: "Gone", Artist: "Someone", Manifest: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	folders := NewFolders(db, []string{dir})
+	added := t.TempDir()
+	writeSilence(t, filepath.Join(added, "Second Folder.wav"), 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Watch(ctx, db, func() string { return dir }, 20*time.Millisecond, new(sync.Mutex))
+		Watch(ctx, db, folders, time.Hour) // only a new folder wakes it before the hour
 	}()
-	writeSilence(t, filepath.Join(dir, "Late Arrival.wav"), 1)
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if found, _ := index.SearchSongs(ctx, db, "late", index.Filter{}, 10); len(found) == 1 {
-			break
+	waitFor := func(q string, want int) bool {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if found, _ := index.SearchSongs(ctx, db, q, index.Filter{}, 10); len(found) == want {
+				return true
+			}
 		}
+		return false
+	}
+	if !waitFor("gone", 0) {
+		t.Error("a song under no music folder stayed")
+	}
+	if _, err := folders.Add(ctx, added); err != nil {
+		t.Fatal(err)
+	}
+	if !waitFor("second", 1) {
+		t.Error("the songs of an added folder were not indexed right away")
+	}
+	list, err := folders.List(ctx)
+	if err != nil || len(list) != 2 || !list[0].Pinned || list[1].Songs != 1 || !list[1].Connected {
+		t.Errorf("List = %+v, %v", list, err)
 	}
 	cancel()
 	<-done
-	if found, _ := index.SearchSongs(t.Context(), db, "late", index.Filter{}, 10); len(found) != 1 {
-		t.Error("a file added while watching was not indexed")
-	}
 }
 
 // writeSilence writes a mono 8 kHz 16-bit WAV file of the given length.
@@ -519,7 +594,7 @@ func TestZippedCDGSongs(t *testing.T) {
 	if found, _ := index.SearchSongs(ctx, db, "", index.Filter{}, 10); len(found) != 3 {
 		t.Fatalf("after rescan %d songs; want 3 kept", len(found))
 	}
-	s, err := index.GetSong(ctx, db, songID("Pack.zip/Vol 1/B - Two.wav"))
+	s, err := index.GetSong(ctx, db, songID(filepath.Join(dir, "Pack.zip", "Vol 1", "B - Two.wav")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +606,7 @@ func TestZippedCDGSongs(t *testing.T) {
 		t.Errorf("zipped CDG manifest = %+v", m)
 	}
 	// Both files play out of the zip, the graphics whatever the case of their extension.
-	africa, err := index.GetSong(ctx, db, songID("Toto - Africa.zip/Toto - Africa.wav"))
+	africa, err := index.GetSong(ctx, db, songID(filepath.Join(dir, "Toto - Africa.zip", "Toto - Africa.wav")))
 	if err != nil {
 		t.Fatal(err)
 	}

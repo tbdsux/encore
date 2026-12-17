@@ -2,7 +2,6 @@ package library
 
 import (
 	"archive/zip"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/encore-karaoke/encore/core/index"
-	"github.com/encore-karaoke/encore/core/lyrics"
 )
 
 const bundleManifest = `{"schemaVersion":1,"id":"01JF8Z5Q4N2V7XK3M9T6R8W0YC","title":"Paper Lanterns","artist":"Mira Sol",
@@ -92,72 +90,6 @@ func TestBundles(t *testing.T) {
 	}
 }
 
-func TestSaveBundle(t *testing.T) {
-	ctx := t.Context()
-	dir := t.TempDir()
-	audio := filepath.Join(t.TempDir(), "FTQbiNvZqaY.m4a")
-	writeFile(t, audio, "m4a audio")
-	song := NewSong{
-		Title: "Africa", Artist: "Toto", DurationMs: 295000, Source: "https://www.youtube.com/watch?v=FTQbiNvZqaY",
-		Audio: audio, Lyrics: lyrics.Parse("[00:01.00]zib zab zorble", 295000), Album: "Toto IV", Year: 1982, Genres: []string{"Rock"},
-		Duet: true, LyricsSource: LyricsSource{Provider: "lrclib", ID: "4242"},
-	}
-	path, err := SaveBundle(ctx, dir, "Toto - Africa: Live? [FTQbiNvZqaY]", song)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(dir, "Toto - Africa Live [FTQbiNvZqaY].ksong"); path != want {
-		t.Errorf("bundle at %q, want %q", path, want)
-	}
-	b, err := os.ReadFile(filepath.Join(path, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var m Manifest
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	base := m.Assets["baseAudio"]
-	if m.Title != "Africa" || m.Source.Type != "external_adapter" || base.Path != "audio.m4a" || base.SizeBytes != 9 ||
-		base.SHA256 != "dee3d657f778e0de77572b0306daf54c6e5b8294f3e132011d78184cc22d184b" || m.Assets["lyrics"].Path != "lyrics.json" ||
-		m.Album != "Toto IV" || m.Year != 1982 || m.Decade != "1980s" || len(m.Genres) != 1 || m.Genres[0] != "Rock" ||
-		m.DuetMode != "duet" || len(m.Singers) != 2 || m.Singers[1] != (Singer{ID: "B", Label: "Singer B", ColorSlot: 1}) ||
-		m.Source.Lyrics == nil || *m.Source.Lyrics != (LyricsSource{Provider: "lrclib", ID: "4242"}) {
-		t.Errorf("manifest = %s", b)
-	}
-	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	id, err := IndexBundle(ctx, db, path)
-	if err != nil || id != m.ID {
-		t.Fatalf("IndexBundle = %q, %v", id, err)
-	}
-	if s, _ := index.GetSong(ctx, db, id); lyrics.Parse(s.Lyrics, 0).Words() != "zib zab zorble" {
-		t.Errorf("saved lyrics = %q", s.Lyrics)
-	}
-	saved, _ := os.ReadFile(filepath.Join(path, "lyrics.json"))
-	if source, err := os.ReadFile(filepath.Join(path, LineLyrics)); err != nil || string(source) != string(saved) {
-		t.Errorf("%s = %s, %v; want the line-timed lyrics as saved", LineLyrics, source, err)
-	}
-	if again, err := SaveBundle(ctx, dir, "Toto - Africa: Live? [FTQbiNvZqaY]", song); err != nil || again != path {
-		t.Errorf("saving again = %q, %v; want the same bundle", again, err)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
-		t.Errorf("library holds %d entries, want only the bundle", len(entries))
-	}
-	// A save cancelled before it is in place leaves nothing, rather than a bundle nothing links.
-	cancelled, cancel := context.WithCancel(ctx)
-	cancel()
-	if got, err := SaveBundle(cancelled, dir, "Toto - Tin Sky", song); err == nil {
-		t.Errorf("SaveBundle(cancelled) = %q, want an error", got)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
-		t.Errorf("library holds %d entries after a cancelled save, want only the first bundle", len(entries))
-	}
-}
-
 // TestEditsOutliveTheIndex checks that the nudge and reviewed live in the bundle, so a fresh index
 // reads them back, and that a trashed bundle leaves the library.
 func TestEditsOutliveTheIndex(t *testing.T) {
@@ -166,11 +98,9 @@ func TestEditsOutliveTheIndex(t *testing.T) {
 	}
 	ctx := t.Context()
 	dir := t.TempDir()
-	audio := filepath.Join(t.TempDir(), "a.m4a")
-	writeFile(t, audio, "m4a audio")
-	path, err := SaveBundle(ctx, dir, "Mira Sol - Paper Lanterns", NewSong{Title: "Paper Lanterns", Artist: "Mira Sol", DurationMs: 1000, Source: "s", Audio: audio})
-	if err != nil {
-		t.Fatal(err)
+	path := filepath.Join(dir, "Mira Sol - Paper Lanterns.ksong")
+	for name, body := range bundleFiles {
+		writeFile(t, filepath.Join(path, name), body)
 	}
 	loose := filepath.Join(t.TempDir(), "Loose.mp3")
 	writeFile(t, loose, "audio")
@@ -226,7 +156,7 @@ func TestEditsOutliveTheIndex(t *testing.T) {
 	if err != nil || json.Unmarshal(s.Manifest, &m) != nil || m.LyricOffsetMs != -1500 || !m.Reviewed || m.Title != "Paper Lanterns" {
 		t.Fatalf("rescanned manifest = %s, %v; want the nudge and reviewed kept", s.Manifest, err)
 	}
-	// The ai-separator CLI bakes the nudge into the lyrics and clears it in manifest.json.
+	// ksong bakes the nudge into the lyrics and clears it in manifest.json.
 	if err := EditManifest(path, func(m map[string]json.RawMessage) error {
 		m["lyricOffsetMs"] = json.RawMessage("0")
 		return nil

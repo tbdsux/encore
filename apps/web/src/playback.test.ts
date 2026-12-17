@@ -29,7 +29,6 @@ const queued = (song: Manifest): QueueItem => ({
   id: 'q1',
   guestId: 'g1',
   singerName: 'Host',
-  sourceType: 'local',
   songId: song.id,
   title: song.title,
   keyShift: 0,
@@ -206,17 +205,10 @@ describe('audioSource', () => {
     });
   });
 
-  test('plays one track for unsplit, unloaded and online songs', () => {
+  test('plays one track for unsplit and unloaded songs', () => {
     const song = split(false, false);
     expect(audioSource(queued(song), song)).toBe(stream('base'));
     expect(audioSource(queued(song), undefined)).toBe(stream('base'));
-    const online: QueueItem = {
-      ...queued(song),
-      sourceType: 'online_live',
-      songId: undefined,
-      onlineCandidate: { id: 'abc', url: 'https://example.com', title: 'T' },
-    };
-    expect(audioSource(online, split(true, false))).toBe('/api/v1/live/proxy/abc');
   });
 });
 

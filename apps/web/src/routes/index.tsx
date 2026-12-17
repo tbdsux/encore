@@ -8,10 +8,6 @@ import {
   LyricLine,
   Slider,
   Switch,
-  Tab,
-  Tabs,
-  TabsList,
-  TabsPanel,
   Tooltip,
   useToast,
 } from '@encore/ui';
@@ -21,27 +17,29 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
   lyricsQuery,
-  type OnlineCandidate,
-  type OnlineMode,
-  onlineSearchQuery,
   pitchQuery,
   saveLyricOffset,
-  saveOffline,
-  savedTitle,
   type SongFilter,
   songQuery,
   songSearchQuery,
   systemInfoQuery,
   videoUrl,
 } from '../api';
-import { CatalogPanel, withCode } from '../catalog';
 import { Cdg, CDG_HEIGHT, CDG_WIDTH } from '../cdg';
-import { Avatar, Countdown, Cover, itemCover, ServerStatus, STAGE_THEMES } from '../components';
-import { ReviewSheet, useSongInStep } from '../fix';
+import {
+  Avatar,
+  Countdown,
+  Cover,
+  itemCover,
+  ServerStatus,
+  STAGE_THEMES,
+  withCode,
+} from '../components';
+import { needsReview, ReviewSheet, useSongInStep } from '../fix';
+import { AddFolder, MusicFolders } from '../folders';
 import { HostLock, HostPinSetting } from '../host';
 import {
-  DownloadIcon,
-  FolderIcon,
+  MoreIcon,
   NextIcon,
   PauseIcon,
   PhoneIcon,
@@ -220,220 +218,90 @@ function Controller() {
 
 const panel = 'flex min-h-0 flex-col rounded-lg border border-line-subtle bg-surface-raised';
 
-type Scope = 'local' | 'online' | 'catalog';
-
 function Library({
   onAdd,
 }: {
   onAdd: (request: QueueAdd, title: string, artist?: string) => void;
 }) {
   const { data: server } = useQuery(systemInfoQuery);
-  const canSearchOnline = server?.capabilities.ytDlpAvailable ?? false;
-  const [scope, setScope] = useState<Scope>('local');
-  // Without a server only the demo library is left: no tabs to get back from the others.
-  const tab: Scope = server ? scope : 'local';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SongFilter>({});
   const filtered = Object.values(filter).some((value) => value !== undefined);
-  const [onlineQuery, setOnlineQuery] = useState('');
-  // Karaoke videos first (plan §3.5): they sing along without any lyrics lookup.
-  const [onlineMode, setOnlineMode] = useState<OnlineMode>('karaoke');
-  const platform = usePlatform();
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const chooseFolder = useMutation({
-    mutationFn: async () => (await platform.chooseMusicFolder?.()) ?? null,
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['songs'] }),
-        queryClient.invalidateQueries({ queryKey: systemInfoQuery.queryKey }),
-      ]),
-    onError: (error) =>
-      toast.add({ title: 'Couldn’t scan that folder', description: error.message }),
-  });
   const local = useQuery({
     ...songSearchQuery(query, filter),
     enabled: Boolean(server),
     placeholderData: keepPreviousData,
-    // Songs show up as the scan finds them.
-    refetchInterval: chooseFolder.isPending ? 2000 : false,
   });
-  const online = useQuery(onlineSearchQuery(onlineQuery, onlineMode));
   // No server: the demo library, which has no audio.
-  const songs = server ? (local.data ?? []) : searchLibrary(query);
+  const songs = server ? (local.data?.songs ?? []) : searchLibrary(query);
   const search = useRef<HTMLInputElement>(null);
-  const catalogSearch = useRef<HTMLInputElement>(null);
   const shortcut = navigator.userAgent.includes('Mac') ? '⌘K' : 'Ctrl K';
-  const addSong = (song: Manifest) =>
-    onAdd({ sourceType: 'local', songId: song.id }, song.title, song.artist);
+  const addSong = (song: Manifest) => onAdd({ songId: song.id }, song.title, song.artist);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        (tab === 'catalog' ? catalogSearch : search).current?.select();
+        search.current?.select();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab]);
+  }, []);
 
   return (
     <section
       aria-labelledby="library-heading"
       className={cn(panel, 'order-2 lg:order-none lg:[grid-area:library]')}
     >
-      <Tabs
-        value={tab}
-        onValueChange={(value: Scope) => setScope(value)}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <div className="grid gap-3 p-4 pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="library-heading" className="font-display text-lg font-bold">
-              Library
-            </h2>
-            {platform.chooseMusicFolder && (
-              <Tooltip
-                content={chooseFolder.isPending ? 'Scanning your music…' : 'Choose music folder'}
-              >
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="mr-auto size-8"
-                  aria-label="Choose music folder"
-                  disabled={chooseFolder.isPending}
-                  onClick={() => chooseFolder.mutate()}
-                >
-                  <FolderIcon className="size-4" />
-                </Button>
-              </Tooltip>
+      <div className="grid gap-3 p-4 pb-2">
+        <div className="flex items-center gap-3">
+          <h2 id="library-heading" className="font-display text-lg font-bold">
+            Library
+          </h2>
+          {server && <MusicFolders />}
+        </div>
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-muted" />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search songs"
+            aria-keyshortcuts="Meta+K Control+K"
+            placeholder="Title, artist or lyrics"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className={cn(
+              'h-10 w-full rounded-full border border-line-strong bg-surface-sunken pl-10 text-md placeholder:text-fg-muted',
+              // Room for the shortcut hint; once typing, the clear button takes the edge.
+              query ? 'pr-4' : 'pr-16',
+              focusRing,
             )}
-            {server && (
-              <TabsList className="grid w-full auto-cols-fr grid-flow-col">
-                <Tab value="local">Local</Tab>
-                {canSearchOnline && <Tab value="online">Online</Tab>}
-                <Tab value="catalog">Catalog</Tab>
-              </TabsList>
-            )}
-          </div>
-          <form
-            // The Catalog tab has its own search and filters.
-            hidden={tab === 'catalog'}
-            className="relative"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (tab === 'online') setOnlineQuery(query.trim());
-            }}
-          >
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-fg-muted" />
-            <input
-              ref={search}
-              type="search"
-              aria-label={tab === 'online' ? 'Search online' : 'Search songs'}
-              aria-keyshortcuts="Meta+K Control+K"
-              placeholder={tab === 'online' ? 'Any song, then Enter' : 'Title, artist or lyrics'}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className={cn(
-                'h-10 w-full rounded-full border border-line-strong bg-surface-sunken pl-10 text-md placeholder:text-fg-muted',
-                // Room for the shortcut hint; once typing, the clear button takes the edge.
-                query ? 'pr-4' : 'pr-16',
-                focusRing,
-              )}
-            />
-            {!query && (
-              <kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-xs border border-line-strong px-1.5 font-sans text-xs text-fg-muted">
-                {shortcut}
-              </kbd>
-            )}
-          </form>
-          {server && tab === 'local' && <FilterPills filter={filter} onChange={setFilter} />}
-          {tab === 'online' && (
-            <fieldset className="flex gap-1.5">
-              <legend className="sr-only">Online results</legend>
-              {ONLINE_MODES.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={onlineMode === value}
-                  onClick={() => setOnlineMode(value)}
-                  className={pill(onlineMode === value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </fieldset>
+          />
+          {!query && (
+            <kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-xs border border-line-strong px-1.5 font-sans text-xs text-fg-muted">
+              {shortcut}
+            </kbd>
           )}
         </div>
-        <TabsPanel value="local" className="flex min-h-0 flex-1 flex-col pt-0">
-          {songs.length > 0 ? (
-            <SongList songs={songs} onAdd={addSong} />
-          ) : (
-            <div className="grid justify-items-start gap-3 px-4 py-6 text-sm text-fg-secondary">
-              <p>
-                {query
-                  ? `Nothing matches “${query}”. Try part of a title or an artist’s name.`
-                  : filtered
-                    ? 'No songs match these filters.'
-                    : local.isPending || chooseFolder.isPending
-                      ? 'Loading your library…'
-                      : platform.chooseMusicFolder
-                        ? 'Your library is empty. Choose the folder your music is in.'
-                        : 'Your library is empty. Start the server with ENCORE_LIBRARY_DIR set to a music folder.'}
-              </p>
-              {!query && !filtered && platform.chooseMusicFolder && !chooseFolder.isPending && (
-                <Button size="sm" variant="secondary" onClick={() => chooseFolder.mutate()}>
-                  <FolderIcon className="size-4" />
-                  Choose music folder
-                </Button>
-              )}
-            </div>
-          )}
-        </TabsPanel>
-        {canSearchOnline && (
-          <TabsPanel value="online" className="flex min-h-0 flex-1 flex-col pt-0">
-            {online.data?.length ? (
-              <OnlineList
-                tracks={online.data}
-                onAdd={(track) =>
-                  onAdd(
-                    { sourceType: 'online_live', onlineCandidate: track },
-                    track.title,
-                    track.channel,
-                  )
-                }
-              />
-            ) : (
-              <p className="px-4 py-6 text-sm text-fg-secondary">
-                {online.isFetching
-                  ? `Searching online for “${onlineQuery}”…`
-                  : online.error
-                    ? online.error.message
-                    : online.data
-                      ? `Nothing found online for “${onlineQuery}”.`
-                      : onlineMode === 'karaoke'
-                        ? 'Search online for a karaoke video of any song. It loads when it starts.'
-                        : 'Search online for any song. Its audio loads when it starts, with lyrics from LRCLIB.'}
-              </p>
-            )}
-          </TabsPanel>
-        )}
-        {server && (
-          // Kept mounted: its search and filters survive a look at another tab.
-          <TabsPanel keepMounted value="catalog" className="flex min-h-0 flex-1 flex-col pt-0">
-            <CatalogPanel
-              searchRef={catalogSearch}
-              onAdd={addSong}
-              onChooseFolder={
-                platform.chooseMusicFolder && !chooseFolder.isPending
-                  ? () => chooseFolder.mutate()
-                  : undefined
-              }
-            />
-          </TabsPanel>
-        )}
-      </Tabs>
+        {server && <FilterPills filter={filter} onChange={setFilter} />}
+      </div>
+      {songs.length > 0 ? (
+        <SongList songs={songs} offline={local.data?.offline ?? []} onAdd={addSong} />
+      ) : (
+        <div className="grid justify-items-start gap-3 px-4 py-6 text-sm text-fg-secondary">
+          <p>
+            {query
+              ? `Nothing matches “${query}”. Try part of a title or an artist’s name.`
+              : filtered
+                ? 'No songs match these filters.'
+                : local.isPending
+                  ? 'Loading your library…'
+                  : 'Your library is empty. Add the folder your music is in.'}
+          </p>
+          {!query && !filtered && !local.isPending && <AddFolder />}
+        </div>
+      )}
     </section>
   );
 }
@@ -446,11 +314,6 @@ const pill = (on: boolean) =>
       : 'border-line-strong text-fg-secondary hover:bg-surface-overlay',
     focusRing,
   );
-
-const ONLINE_MODES: { value: OnlineMode; label: string }[] = [
-  { value: 'karaoke', label: 'Karaoke videos' },
-  { value: 'original', label: 'Songs + lyrics' },
-];
 
 /** Quick filters for browsing without a song in mind (plan §3.5); one decade and one genre at a time. */
 const PILLS: { label: string; key: keyof SongFilter; value: string | true }[] = [
@@ -498,85 +361,102 @@ const row = cn(
   focusRing,
 );
 
-function SongList({ songs, onAdd }: { songs: Manifest[]; onAdd: (song: Manifest) => void }) {
-  return (
-    <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-      {songs.map((song) => (
-        <li key={song.id} className="flex items-center gap-1">
-          <button type="button" onClick={() => onAdd(song)} className={cn(row, 'min-w-0')}>
-            <Cover song={song} className="size-11" />
-            <span className="grid min-w-0 flex-1">
-              <span className="truncate font-semibold">{song.title}</span>
-              <span className="flex min-w-0 items-center gap-2 text-sm text-fg-secondary">
-                <span className="truncate">
-                  <span className="sr-only">, </span>
-                  {song.artist}
-                </span>
-                {song.capabilities.hasThreeStems && (
-                  <span className="shrink-0 rounded-xs border border-line-strong px-1 text-xs">
-                    <span className="sr-only">, </span>Stems
-                  </span>
-                )}
-              </span>
-            </span>
-            <span className="grid justify-items-end text-xs text-fg-muted tabular-nums">
-              <span>
-                <span className="sr-only">, </span>
-                {formatTime(song.durationMs)}
-              </span>
-              {song.originalKey && (
-                <span>
-                  <span className="sr-only">, key </span>
-                  {song.originalKey}
-                </span>
-              )}
-            </span>
-            <span className="sr-only">, add to queue</span>
-            <PlusIcon className="size-4 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function OnlineList({
-  tracks,
+/**
+ * The library's songs; one whose drive is not connected is dimmed and can't be queued. A folder
+ * bundle opens its Review sheet from its Needs review badge, or else its More button.
+ */
+function SongList({
+  songs,
+  offline,
   onAdd,
 }: {
-  tracks: OnlineCandidate[];
-  onAdd: (track: OnlineCandidate) => void;
+  songs: Manifest[];
+  /** Ids of the songs whose music folder is not connected. */
+  offline: string[];
+  onAdd: (song: Manifest) => void;
 }) {
   return (
     <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-      {tracks.map((track) => (
-        <li key={track.id}>
-          <button type="button" onClick={() => onAdd(track)} className={row}>
-            <img
-              src={track.thumbnailUrl}
-              alt=""
-              className="aspect-video h-11 shrink-0 rounded-sm bg-surface-sunken object-cover"
-            />
-            <span className="grid min-w-0 flex-1">
-              <span className="line-clamp-2 text-sm font-semibold">{track.title}</span>
-              {track.channel && (
-                <span className="truncate text-sm text-fg-secondary">
-                  <span className="sr-only">, </span>
-                  {track.channel}
+      {songs.map((song) => {
+        const unplugged = offline.includes(song.id);
+        const review = needsReview(song);
+        return (
+          <li key={song.id} className={cn('flex items-center gap-1', unplugged && 'opacity-50')}>
+            <button
+              type="button"
+              disabled={unplugged}
+              onClick={() => onAdd(song)}
+              className={cn(row, 'min-w-0 disabled:hover:bg-transparent')}
+            >
+              <Cover song={song} className="size-11" />
+              <span className="grid min-w-0 flex-1">
+                <span className="truncate font-semibold">{song.title}</span>
+                <span className="flex min-w-0 items-center gap-2 text-sm text-fg-secondary">
+                  <span className="truncate">
+                    <span className="sr-only">, </span>
+                    {song.artist}
+                  </span>
+                  {song.capabilities.hasThreeStems && (
+                    <span className="shrink-0 rounded-xs border border-line-strong px-1 text-xs">
+                      <span className="sr-only">, </span>Stems
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            {track.durationMs !== undefined && (
-              <span className="text-xs text-fg-muted tabular-nums">
-                <span className="sr-only">, </span>
-                {formatTime(track.durationMs)}
               </span>
+              {unplugged ? (
+                <span className="text-xs text-fg-muted">
+                  <span className="sr-only">, </span>Drive not connected
+                </span>
+              ) : (
+                <>
+                  <span className="grid justify-items-end text-xs text-fg-muted tabular-nums">
+                    <span>
+                      <span className="sr-only">, </span>
+                      {formatTime(song.durationMs)}
+                    </span>
+                    {song.originalKey && (
+                      <span>
+                        <span className="sr-only">, key </span>
+                        {song.originalKey}
+                      </span>
+                    )}
+                  </span>
+                  <span className="sr-only">, add to queue</span>
+                  <PlusIcon className="size-4 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                </>
+              )}
+            </button>
+            {/* Its files are on the unplugged drive: nothing to fix or remove until it is back. */}
+            {!unplugged && song.source?.type === 'external_adapter' && (
+              <ReviewSheet
+                songId={song.id}
+                title={song.title}
+                trigger={
+                  review ? (
+                    <button
+                      type="button"
+                      aria-label={`Needs review: review ${song.title}`}
+                      className={cn(
+                        'shrink-0 rounded-xs border border-warning px-1 text-xs text-warning hover:bg-surface-overlay',
+                        focusRing,
+                      )}
+                    />
+                  ) : (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0"
+                      aria-label={`More for ${song.title}`}
+                    />
+                  )
+                }
+              >
+                {review ? 'Needs review' : <MoreIcon className="size-4" />}
+              </ReviewSheet>
             )}
-            <span className="sr-only">, add to queue</span>
-            <PlusIcon className="size-4 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
-          </button>
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -658,13 +538,10 @@ function NowPlaying({ item, score, ...props }: NowPlayingProps) {
 }
 
 function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { item: QueueItem }) {
-  const { data: song, isFetchedAfterMount } = useQuery({
-    ...songQuery(item.songId ?? ''),
-    enabled: item.songId !== undefined,
-  });
-  // A library song waits for its manifest, fresh: it says whether the song plays from stems, and
-  // a cached one may predate the ai-separator CLI's split.
-  const waiting = item.songId !== undefined && !isFetchedAfterMount;
+  const { data: song, isFetchedAfterMount } = useQuery(songQuery(item.songId));
+  // The song waits for its manifest, fresh: it says whether the song plays from stems, and a
+  // cached one may predate ksong's split.
+  const waiting = !isFetchedAfterMount;
   // The score is set up below, from the player: the song's end reads it through this ref.
   const points = useRef<() => number | undefined>(undefined);
   const playback = usePlayback(waiting ? undefined : audioSource(item, song), () =>
@@ -679,35 +556,28 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   useEffect(() => player?.setKey(key), [player, key]);
   useEffect(() => player?.setTempo(tempo), [player, tempo]);
   const toast = useToast();
-  // Online tracks have no measured loudness: the player compresses them gently instead.
+  // A song not measured yet has no gain: the player compresses it gently instead.
   const gainDb = song?.lufsGainDb;
   useEffect(() => player?.setLoudness(gainDb), [player, gainDb]);
-  const karaokeVideo = item.onlineCandidate?.karaokeVideo ?? false;
-  const video = song?.capabilities.hasVideo || karaokeVideo ? videoUrl(item) : undefined;
+  const video = song?.capabilities.hasVideo ? videoUrl(item) : undefined;
   // Karaoke videos show their own lyrics: ours would double them (plan §3.2, priority 3).
   const [videoLyricsSet, setVideoLyrics] = useState<boolean>();
   const videoLyrics =
-    video !== undefined &&
-    (videoLyricsSet ?? song?.capabilities.videoHasBurnedLyrics ?? karaokeVideo);
-  // A library song's nudge lives in its manifest, so the reset after an ai-separator re-sync shows;
-  // an online track's lasts while it plays.
-  const [onlineOffset, setOnlineOffset] = useState(0);
-  const offset = song?.lyricOffsetMs ?? onlineOffset;
+    video !== undefined && (videoLyricsSet ?? song?.capabilities.videoHasBurnedLyrics ?? false);
+  // The nudge lives in the song's manifest, so the reset after `ksong separate --resync` shows.
+  const offset = song?.lyricOffsetMs ?? 0;
   const [scoring, setScoring] = useScoring();
   const score = useScore(player, pitch, scoring, playback.canShift ? key : 0, offset);
   useEffect(() => {
     points.current = score.points;
   });
   const queryClient = useQueryClient();
-  // Downloaded bundles are the songs the app can fix, and the ai-separator CLI split and word-sync.
+  // Folder bundles are the songs the app can fix, and ksong splits and word-syncs.
   const bundle = song?.source?.type === 'external_adapter' ? song : undefined;
   useSongInStep(item.songId, song?.assets.lyrics?.sha256);
   const nudge = (ms: number) => {
+    if (!song) return;
     const value = Math.min(maxOffsetMs, Math.max(-maxOffsetMs, offset + ms));
-    if (!song) {
-      setOnlineOffset(value);
-      return;
-    }
     queryClient.setQueryData(songQuery(song.id).queryKey, { ...song, lyricOffsetMs: value });
     saveLyricOffset(song.id, value).catch((cause: unknown) =>
       toast.add({
@@ -719,7 +589,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   // The room's clock: the Stage and the phones follow this player.
   usePublishPlayback(room.send, () => ({
     status: !player ? 'loading' : player.playing && player.moving ? 'playing' : 'paused',
-    songId: item.songId ?? null,
+    songId: item.songId,
     mediaPosMs: player?.positionMs ?? 0,
     tempo: playback.canShift ? tempo : 1,
     keyShift: playback.canShift ? key : 0,
@@ -732,15 +602,6 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   }));
   const cover = itemCover(item);
   const singer = guestById(room.state, item.guestId);
-  const save = useMutation({
-    mutationFn: (track: OnlineCandidate) => saveOffline(track),
-    onSuccess: (job) => {
-      toast.add({ title: savedTitle(job), description: item.title });
-      void queryClient.invalidateQueries({ queryKey: ['songs'] });
-    },
-    onError: (error) => toast.add({ title: 'Couldn’t save this song', description: error.message }),
-  });
-  const online = item.onlineCandidate;
 
   return (
     <section aria-label="Now playing" className={nowPanel}>
@@ -795,7 +656,6 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
             lyrics={lyrics}
             offsetMs={offset}
             videoLyrics={videoLyrics}
-            online={Boolean(item.onlineCandidate)}
           />
           <div className="flex items-center gap-2">
             <Button
@@ -829,18 +689,6 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
                 <NextIcon />
               </Button>
             </Tooltip>
-            {online && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="ml-auto"
-                disabled={save.isPending || save.isSuccess}
-                onClick={() => save.mutate(online)}
-              >
-                <DownloadIcon className="size-4" />
-                {save.isSuccess ? 'Saved' : save.isPending ? 'Saving…' : 'Save offline'}
-              </Button>
-            )}
             {bundle && (
               <ReviewSheet
                 songId={bundle.id}
@@ -914,7 +762,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
         {Object.keys(playback.stems).length === 0 && !split && (
           <p className="col-span-full text-sm text-fg-muted">
             {withCode(
-              'Vocal and instrumental levels unlock once `ai-separator` splits this song into stems.',
+              'Vocal and instrumental levels unlock once `ksong separate` splits this song into stems.',
             )}
           </p>
         )}
@@ -1018,7 +866,7 @@ const NUDGES = [
 ];
 
 /**
- * Timing nudge for lyrics that run ahead of or behind the singer (plan §3.4). `ai-separator
+ * Timing nudge for lyrics that run ahead of or behind the singer (plan §3.4). `ksong separate
  * --resync` makes a bundle's nudge part of its word-synced lyrics.
  */
 function LyricTiming({ offsetMs, onNudge }: { offsetMs: number; onNudge: (ms: number) => void }) {
@@ -1097,7 +945,6 @@ function SongProgress({
   lyrics,
   offsetMs,
   videoLyrics,
-  online,
 }: {
   playback: Playback;
   lyrics: Lyrics | null | undefined;
@@ -1105,7 +952,6 @@ function SongProgress({
   offsetMs: number;
   /** The video shows the lyrics, so the text ones stay hidden. */
   videoLyrics: boolean;
-  online: boolean;
 }) {
   const ms = usePosition(playback.player);
   const lyricMs = ms - offsetMs;
@@ -1113,9 +959,7 @@ function SongProgress({
   const status = playback.error
     ? `Couldn’t play this song: ${playback.error}`
     : !playback.player
-      ? online
-        ? 'Fetching the audio, this takes a few seconds…'
-        : 'Loading the song…'
+      ? 'Loading the song…'
       : videoLyrics
         ? 'Sing along with the lyrics in the video.'
         : lyrics === null

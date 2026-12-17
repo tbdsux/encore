@@ -2,17 +2,18 @@ import { Library, Stage } from './mygo.gen';
 
 /**
  * What the shared UI needs from its host (plan §8.4). Backend features go through the Go API;
- * only host-specific capabilities (Stage window, native folder picker, LAN server toggle) live here.
+ * only host-specific capabilities (Stage window, native folder dialog, LAN server toggle) live here.
  */
 export interface PlatformAdapter {
   readonly kind: 'web' | 'desktop';
   /** Show the Stage: a browser tab on the web, a borderless second-screen window on desktop. */
   openStage(): void;
   /**
-   * Desktop only: pick the music folder with the native dialog. Resolves once it is scanned, with
-   * the folder, or `null` when the user cancels. The web's server is set up by its host instead.
+   * Desktop only: pick a folder with the native dialog; resolves with its path, or `null` when the
+   * user cancels. It adds nothing: the page adds it as a music folder through the API. A browser
+   * browses the server's folders instead (`GET /library/browse`).
    */
-  chooseMusicFolder?: () => Promise<string | null>;
+  pickFolder?: () => Promise<string | null>;
 }
 
 /** MyGo injects its runtime into every page it hosts as `window.mygo`; a browser tab has none. */
@@ -31,7 +32,7 @@ export const webPlatform: PlatformAdapter = {
 export const desktopPlatform: PlatformAdapter = {
   kind: 'desktop',
   openStage: () => void Stage.open(),
-  chooseMusicFolder: async () => (await Library.chooseFolder()) || null,
+  pickFolder: async () => (await Library.pickFolder()) || null,
 };
 
 /** The adapter for the host this page runs in. */

@@ -169,20 +169,15 @@ function DesignKit() {
           <div className="grid content-start gap-4">
             <Switch label="Fair singer rotation" defaultChecked />
             <Switch label="Host PIN" />
-            <Switch label="Guest downloads" disabled />
           </div>
         </div>
         <Tabs defaultValue="local">
           <TabsList>
             <Tab value="local">On this server</Tab>
-            <Tab value="online">Online</Tab>
             <Tab value="playlists">Playlists</Tab>
           </TabsList>
           <TabsPanel value="local" className="text-fg-secondary">
             Songs in your library folders, ready offline.
-          </TabsPanel>
-          <TabsPanel value="online" className="text-fg-secondary">
-            Karaoke versions found online, streamed when picked.
           </TabsPanel>
           <TabsPanel value="playlists" className="text-fg-secondary">
             Saved sets for the next party.

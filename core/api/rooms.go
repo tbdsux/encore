@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -30,6 +31,9 @@ func newHub(opts Options) *party.Hub {
 		s, err := index.GetSong(ctx, opts.Songs, id)
 		if err != nil {
 			return "", "", err
+		}
+		if off, err := onUnpluggedDrive(ctx, opts, s.Path); err != nil || off {
+			return "", "", cmp.Or(err, errors.New("the song's drive is not connected"))
 		}
 		var m struct{ Title, Artist string }
 		err = json.Unmarshal(s.Manifest, &m)

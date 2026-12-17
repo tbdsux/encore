@@ -22,7 +22,7 @@ type Song struct {
 	Lyrics               string // lyrics found at scan (sidecar file or embedded tag), as written
 	LyricsWords          string // their sung words, for lyric-snippet search
 	// OwnOffset: Manifest's lyricOffsetMs is the song's nudge (a folder bundle's manifest.json,
-	// where library.SetLyricOffset saves it and the ai-separator CLI clears it once baked in), so a
+	// where library.SetLyricOffset saves it and ksong clears it once baked in), so a
 	// rescan takes it rather than keeping the index's.
 	OwnOffset bool
 }
@@ -114,15 +114,6 @@ func GetSong(ctx context.Context, db *sql.DB, id string) (Song, error) {
 	s := Song{ID: id}
 	err := db.QueryRowContext(ctx, `SELECT path, manifest, lyrics FROM songs WHERE id = ?`, id).Scan(&s.Path, &s.Manifest, &s.Lyrics)
 	return s, err
-}
-
-// SongBySource returns the id of a song whose manifest source.reference is reference (a saved
-// upload's URL), or sql.ErrNoRows.
-// shortcut: reads every manifest, fine for some ten thousand songs; add an expression index past that.
-func SongBySource(ctx context.Context, db *sql.DB, reference string) (string, error) {
-	var id string
-	err := db.QueryRowContext(ctx, `SELECT id FROM songs WHERE json_extract(manifest, '$.source.reference') = ? LIMIT 1`, reference).Scan(&id)
-	return id, err
 }
 
 // negativeLyricsTTL is how long a lookup that found no lyrics is trusted: LRCLIB keeps growing.

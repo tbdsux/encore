@@ -94,8 +94,8 @@ func TestHostPIN(t *testing.T) {
 	ben, _ := h.Join(host.Room.ID, Profile{Nickname: "Ben", Avatar: Avatar{"🐙", "#68cbfb"}})
 	h.mu.Lock()
 	as := func(s Session) Guest { g, _ := h.guest(s.GuestID); return g }
-	h.add(ctx, as(ben), QueueAdd{SourceType: "local", SongID: "s1"}) // starts at once
-	h.add(ctx, as(ben), QueueAdd{SourceType: "local", SongID: "s2"})
+	h.add(ctx, as(ben), QueueAdd{SongID: "s1"}) // starts at once
+	h.add(ctx, as(ben), QueueAdd{SongID: "s2"})
 	bens := h.room.queue[0].ID
 	if h.remove(as(other), bens) || !h.remove(as(phone), bens) {
 		t.Errorf("remove Ben's song: the old host could, or the phone with the PIN couldn't (queue %s)", ids(h.room.queue))

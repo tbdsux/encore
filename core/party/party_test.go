@@ -88,13 +88,13 @@ func TestPermissions(t *testing.T) {
 	ctx := t.Context()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.add(ctx, guest(ada), QueueAdd{SourceType: "local", SongID: "s0"}) // nothing playing: starts now
+	h.add(ctx, guest(ada), QueueAdd{SongID: "s0"}) // nothing playing: starts now
 	h.room.settings.FairRotation = false
 	for _, add := range []struct {
 		who Session
 		id  string
 	}{{ada, "s1"}, {ben, "s2"}, {ada, "s3"}, {ben, "s4"}, {ada, "s5"}} {
-		if !h.add(ctx, guest(add.who), QueueAdd{SourceType: "local", SongID: add.id}) {
+		if !h.add(ctx, guest(add.who), QueueAdd{SongID: add.id}) {
 			t.Fatalf("add %s refused", add.id)
 		}
 	}
@@ -114,10 +114,9 @@ func TestPermissions(t *testing.T) {
 		{"Ada moves hers into Ben's place", h.reorder(guest(ada), "q9", 1)},
 		{"Ada removes Ben's song", h.remove(guest(ada), "q6")},
 		{"a move past the end", h.reorder(guest(host), "q6", 5)},
-		{"an unknown song", h.add(ctx, guest(ada), QueueAdd{SourceType: "local", SongID: "x"})},
-		{"a song with no source", h.add(ctx, guest(ada), QueueAdd{SourceType: "local"})},
-		{"a key too far", h.add(ctx, guest(ada), QueueAdd{SourceType: "local", SongID: "s1", KeyShift: 13})},
-		{"an online track of no link", h.add(ctx, guest(ada), QueueAdd{SourceType: "online_live", OnlineCandidate: &OnlineCandidate{ID: "x", Title: "T", URL: "javascript:alert(1)"}})},
+		{"an unknown song", h.add(ctx, guest(ada), QueueAdd{SongID: "x"})},
+		{"a song with no source", h.add(ctx, guest(ada), QueueAdd{})},
+		{"a key too far", h.add(ctx, guest(ada), QueueAdd{SongID: "s1", KeyShift: 13})},
 	} {
 		if refused.ok {
 			t.Errorf("%s: allowed", refused.name)
@@ -129,15 +128,12 @@ func TestPermissions(t *testing.T) {
 	if !h.remove(guest(ada), "q5") || !h.remove(guest(host), "q6") || !h.reorder(guest(host), "q7", 0) || ids(h.room.queue) != "q7 q9 q8" {
 		t.Errorf("Ada removes hers, the host removes and moves anyone's: %s", ids(h.room.queue))
 	}
-	if !h.add(ctx, guest(ben), QueueAdd{
-		SourceType: "online_live", SingerName: "Ben & Cleo", KeyShift: -2,
-		OnlineCandidate: &OnlineCandidate{ID: "abc", URL: "https://youtu.be/abc", Title: "Live One", Channel: "Chan"},
-	}) {
-		t.Fatal("online add refused")
+	if !h.add(ctx, guest(ben), QueueAdd{SongID: "s2", SingerName: "Ben & Cleo", KeyShift: -2}) {
+		t.Fatal("a duet request refused")
 	}
-	if last := h.room.queue[len(h.room.queue)-1]; last.Title != "Live One" || last.Artist != "Chan" ||
+	if last := h.room.queue[len(h.room.queue)-1]; last.Title != "Song s2" || last.SongID != "s2" ||
 		last.SingerName != "Ben & Cleo" || last.KeyShift != -2 || last.VocalPreset != "full_backing" || last.GuestID != ben.GuestID {
-		t.Errorf("online item = %+v", last)
+		t.Errorf("duet item = %+v", last)
 	}
 }
 
@@ -257,7 +253,7 @@ func TestRoomSocket(t *testing.T) {
 	stage.expect("room.snapshot", &snap)
 
 	// Ada queues a song: with nothing playing it starts, and every screen hears of it.
-	phone.send("queue.add", QueueAdd{SourceType: "local", SongID: "s1"})
+	phone.send("queue.add", QueueAdd{SongID: "s1"})
 	for _, s := range []*socket{controller, phone, stage} {
 		var u QueueUpdate
 		s.expect("queue.updated", &u)
@@ -270,7 +266,7 @@ func TestRoomSocket(t *testing.T) {
 			t.Fatalf("playback after the start = %+v", p)
 		}
 	}
-	phone.send("queue.add", QueueAdd{SourceType: "local", SongID: "s2"})
+	phone.send("queue.add", QueueAdd{SongID: "s2"})
 	var u QueueUpdate
 	for _, s := range []*socket{controller, phone, stage} {
 		s.expect("queue.updated", &u)
@@ -343,11 +339,8 @@ func TestSnapshotContract(t *testing.T) {
 	ada, _ := h.Join("r1", Profile{Nickname: "Ada", Avatar: Avatar{"🦊", "#fa8746"}})
 	h.mu.Lock()
 	g, _ := h.guest(ada.GuestID)
-	h.add(t.Context(), g, QueueAdd{SourceType: "local", SongID: "s1"})
-	h.add(t.Context(), g, QueueAdd{
-		SourceType: "online_live", KeyShift: -2,
-		OnlineCandidate: &OnlineCandidate{ID: "dQw4w9WgXcQ", URL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Title: "Live One", Channel: "Chan", DurationMs: 200000},
-	})
+	h.add(t.Context(), g, QueueAdd{SongID: "s1"})
+	h.add(t.Context(), g, QueueAdd{SongID: "s2", KeyShift: -2})
 	h.setPlayback(Playback{Status: "playing", SongID: new("s1"), MediaPosMs: 1500, Tempo: 1, StemGains: StemGains{1, 1, 1}})
 	got, err := json.MarshalIndent(h.snapshot(), "", "  ")
 	h.mu.Unlock()

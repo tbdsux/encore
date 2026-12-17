@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -18,17 +17,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 
 	"github.com/encore-karaoke/encore/core/api"
-	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 // The web build, copied here by `bun run build` (package.json "embed-web"). Only .gitkeep is
@@ -63,63 +59,42 @@ func (s *Stage) Open() {
 	s.win.Focus()
 }
 
-// Library is the music folder the user picked, scanned into the index. It backs
-// PlatformAdapter.chooseMusicFolder in apps/web.
-type Library struct {
-	db       *sql.DB
-	settings string     // settings.json in the app's user data folder
-	mu       sync.Mutex // one scan at a time: a scan drops the songs outside its folder
-}
+// Library picks music folders with the system's folder dialog. It backs
+// PlatformAdapter.pickFolder in apps/web, which adds the folder through the API like any other.
+type Library struct{}
 
-type settings struct {
-	MusicFolder string `json:"musicFolder"`
-}
-
-// Folder returns the music folder, or "" before one is chosen.
-func (l *Library) Folder() string {
-	b, err := os.ReadFile(l.settings)
-	if err != nil {
-		return ""
-	}
-	var s settings
-	_ = json.Unmarshal(b, &s) // a damaged file means no folder: the user picks again
-	return s.MusicFolder
-}
-
-// ChooseFolder asks for the music folder, keeps it and scans it, answering once the scan is done
-// so the library can refresh; "" when the user cancels.
-func (l *Library) ChooseFolder(ctx context.Context) (string, error) {
+// PickFolder asks for a music folder and returns its path, or "" when the user cancels.
+func (Library) PickFolder(ctx context.Context) (string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:      mygo.CallerWindow(ctx),
-		Title:       "Choose your music folder",
-		ButtonLabel: "Use Folder",
+		Title:       "Add a music folder",
+		ButtonLabel: "Add Folder",
 		Directory:   true,
 	})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
-	b, err := json.Marshal(settings{MusicFolder: paths[0]})
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(l.settings, b, 0o600); err != nil {
-		return "", err
-	}
-	// Finish the scan even if the page reloads meanwhile.
-	return paths[0], l.scan(context.WithoutCancel(ctx), paths[0])
+	return paths[0], nil
 }
 
-func (l *Library) scan(ctx context.Context, dir string) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	start := time.Now()
-	n, err := library.Scan(ctx, l.db, dir)
-	if err != nil {
-		slog.Error("library scan", "dir", dir, "err", err)
-		return err
+// migrateFolder adds the one music folder older versions kept in settings (settings.json in the
+// app's user data folder) to the library's folders, then deletes that file.
+func migrateFolder(ctx context.Context, folders *library.Folders, settings string) {
+	b, err := os.ReadFile(settings) //nolint:gosec // the app's own settings file
+	if errors.Is(err, fs.ErrNotExist) {
+		return
 	}
-	slog.Info("library scanned", "dir", dir, "newOrChanged", n, "took", time.Since(start).Round(time.Millisecond))
-	return nil
+	var old struct {
+		MusicFolder string `json:"musicFolder"`
+	}
+	if err == nil && json.Unmarshal(b, &old) == nil && old.MusicFolder != "" {
+		if _, err := folders.Add(ctx, old.MusicFolder); err != nil {
+			slog.Warn("the music folder from before could not be added; add it again", "folder", old.MusicFolder, "err", err)
+		}
+	}
+	if err := os.Remove(settings); err != nil {
+		slog.Warn("settings", "err", err)
+	}
 }
 
 // serveLAN serves handler on port 8080 of every interface, or on any free port when that one is
@@ -164,94 +139,29 @@ func logTo(dir string) error {
 	return nil
 }
 
-// whileJobs calls hold when jobs of the given types become active (queued, waiting or running)
-// and the release it returned once none is left, then idle on every check that finds none,
-// checking every interval until ctx is done.
-func whileJobs(ctx context.Context, db *sql.DB, every time.Duration, types []string, hold func() (release func()), idle func()) {
-	var release func()
-	for {
-		active, err := index.HasActiveJobs(ctx, db, types...)
-		switch {
-		case err != nil:
-			if ctx.Err() == nil {
-				slog.Warn("job check", "err", err)
-			}
-		case active:
-			if release == nil {
-				release = hold()
-			}
-		default:
-			if release != nil {
-				release()
-				release = nil
-			}
-			idle() // also after jobs that came and went between two checks
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
-}
-
-// askToQuit asks before quitting while jobs of the given types are active, which would stop them
-// until the next launch. Its listeners run on the main thread.
-func askToQuit(db *sql.DB, types []string) {
-	var asking, confirmed atomic.Bool
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if confirmed.Load() || e.SessionEnding { // the OS ends the session: no dialog then
-			return
-		}
-		if asking.Load() {
-			e.PreventDefault()
-			return
-		}
-		if active, err := index.HasActiveJobs(context.Background(), db, types...); err != nil || !active {
-			return
-		}
-		e.PreventDefault()
-		asking.Store(true)
-		go func() {
-			defer asking.Store(false)
-			r, err := mygo.Dialog.Message(mygo.MessageOptions{
-				Type:    mygo.MessageWarning,
-				Message: "Quit while Encore is getting songs?",
-				Detail:  "The songs left in the queue continue the next time you open Encore.",
-				Buttons: []string{"Quit", "Cancel"},
-			})
-			if err == nil && r.Button == 0 {
-				confirmed.Store(true)
-				mygo.App.Quit()
-			}
-		}()
-	})
-}
-
 func main() {
-	lib := &Library{}
-	mygo.Bind(&Stage{}, lib)
+	mygo.Bind(&Stage{}, Library{})
 	if os.Getenv("MYGO_GENERATE") != "" {
-		// `mygo generate` runs the app only for Run to write the bindings: no folders, index or jobs.
+		// `mygo generate` runs the app only for Run to write the bindings: no folders or index.
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
 	if !mygo.App.RequestSingleInstanceLock() {
-		return // the running instance shows its window; two would run the same jobs
+		return // the running instance shows its window; two would scan into the same index
 	}
 	web, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Opened from the Finder, the app has no terminal to log to, and launchd's PATH lacks the tools.
+	// Opened from the Finder, the app has no terminal to log to, and launchd's PATH lacks ffmpeg.
 	if dir, err := mygo.App.Path(mygo.PathLogs); err != nil {
 		slog.Warn("no log file", "err", err)
 	} else if err := logTo(dir); err != nil {
 		slog.Warn("no log file", "err", err)
 	}
-	if err := os.Setenv("PATH", sources.ToolDirs(os.Getenv("PATH"))); err != nil {
+	if err := os.Setenv("PATH", library.ToolDirs(os.Getenv("PATH"))); err != nil {
 		log.Fatal(err)
 	}
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
@@ -262,35 +172,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	lib.db, lib.settings = db, filepath.Join(dataDir, "settings.json")
-	// Picks up changes since the last run, then keeps the library in step with the folder.
-	go library.Watch(context.Background(), db, lib.Folder, library.RescanEvery, &lib.mu)
-	online := sources.NewYtDlp(filepath.Join(dataDir, "online"))
-	// Drop cached downloads and video audio unused for 30 days.
-	go sources.Sweep(filepath.Join(dataDir, "online"), 30*24*time.Hour)
-	go sources.Sweep(filepath.Join(dataDir, "audio"), 30*24*time.Hour)
+	folders := library.NewFolders(db, nil)
+	migrateFolder(context.Background(), folders, filepath.Join(dataDir, "settings.json"))
+	// Picks up changes since the last run, then keeps the library in step with the folders.
+	watchCtx, stopWatching := context.WithCancel(context.Background())
+	var watching sync.WaitGroup
+	watching.Go(func() { library.Watch(watchCtx, db, folders, library.RescanEvery) })
+	// Drop the audio of video songs unplayed for 30 days.
+	go library.Sweep(filepath.Join(dataDir, "audio"), 30*24*time.Hour)
 	version := mygo.App.Version()
 	lrclib := lyrics.NewLRCLIB(version)
-	songCatalog := catalog.New(db, online, lrclib, lib.Folder)
-	if err := songCatalog.Load(context.Background()); err != nil {
-		slog.Error("catalog load", "err", err)
-	}
-	if err := index.RequeueRunning(context.Background(), db); err != nil { // jobs a crash left running
-		slog.Error("requeue jobs", "err", err)
-	}
-	jobsCtx, stopJobs := context.WithCancel(context.Background())
-	var jobs sync.WaitGroup
-	types := []string{index.JobDownload} // the job types something runs
-	jobs.Go(func() { songCatalog.Run(jobsCtx) })
 
 	// Built apps load their pages from mygo://localhost/, so this scheme serves the web build and
 	// /api together, as the self-hosted server does over HTTP: the web app's relative /api/v1
 	// calls work unchanged. Under `mygo dev` pages come from devUrl instead, whose Vite proxy
 	// sends /api to a server on :8080.
 	handler := api.New(api.Options{
-		Version: version, Web: web, Songs: db, Online: online, Lyrics: lrclib,
-		CacheDir: filepath.Join(dataDir, "audio"), Library: lib.Folder,
-		Catalog: songCatalog,
+		Version: version, Web: web, Songs: db, Lyrics: lrclib,
+		CacheDir: filepath.Join(dataDir, "audio"), Folders: folders,
 		// This app's pages (mygo's origins on macOS and Linux, and on Windows) open the room
 		// socket on the LAN server below, another origin than theirs.
 		TrustedOrigins: []string{"mygo://localhost", "http://mygo.localhost"},
@@ -342,33 +241,14 @@ func main() {
 			showWindow()
 		}
 	})
-	// Closing the last window quits, unless jobs are active: then Encore finishes them first.
-	mygo.App.OnWindowAllClosed(func() {
-		if active, err := index.HasActiveJobs(context.Background(), db, types...); err != nil || !active {
-			mygo.App.Quit()
-		}
-	})
-	if !mygo.IsDev() { // `mygo dev` quits the app to reload it, and kills it 3 s later: no dialog there
-		askToQuit(db, types)
-	}
-	mygo.App.WhenReady(func() {
-		showWindow()
-		jobs.Go(func() {
-			whileJobs(jobsCtx, db, 30*time.Second, types, func() func() {
-				return mygo.Power.KeepAwake("Getting songs", false)
-			}, func() {
-				if len(mygo.Windows()) == 0 { // the window was closed while jobs ran
-					mygo.App.Quit()
-				}
-			})
-		})
-	})
+	mygo.App.OnWindowAllClosed(mygo.App.Quit)
+	mygo.App.WhenReady(showWindow)
 	err = mygo.App.Run()
 	if lan != nil {
 		_ = lan.Close() // no requests reach the index once it closes
 	}
-	stopJobs()
-	jobs.Wait()
+	stopWatching()
+	watching.Wait() // no scan writes to the index once it closes
 	_ = db.Close()
 	if err != nil {
 		log.Fatal(err)

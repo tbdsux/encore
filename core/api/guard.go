@@ -46,18 +46,22 @@ var guestRoutes = map[string]bool{
 	"PATCH /api/v1/rooms/{roomId}/settings": true, // the room's host only
 }
 
-// hostAllowed reports whether r may go ahead under the host PIN. Save Offline is open to guests
-// when the room allows guest downloads.
+// hostReads read things only the host may see under the host PIN.
+var hostReads = map[string]bool{
+	"GET /api/v1/library/browse": true, // the folders of the machine Encore runs on
+}
+
+// hostAllowed reports whether r may go ahead under the host PIN.
 func hostAllowed(hub *party.Hub, mux *http.ServeMux, r *http.Request) bool {
-	switch r.Method {
-	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		return true
-	}
 	if !hub.PINEnabled() || hub.ValidHostToken(bearer(r)) {
 		return true
 	}
 	_, pattern := mux.Handler(r)
-	return guestRoutes[pattern] || pattern == "POST /api/v1/downloads" && hub.GuestDownloads()
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return !hostReads[pattern]
+	}
+	return guestRoutes[pattern]
 }
 
 func bearer(r *http.Request) string {

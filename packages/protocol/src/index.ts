@@ -1,5 +1,5 @@
 /** Wire contract version served by `GET /api/v1/system/info`; bump on breaking changes. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type * from './api.gen';
 export type * from './lyrics.gen';

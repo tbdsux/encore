@@ -11,7 +11,6 @@ export type Room = components['schemas']['Room'];
 export type RoomSettings = components['schemas']['RoomSettings'];
 export type Avatar = components['schemas']['Avatar'];
 export type Session = components['schemas']['JoinResponse'];
-type OnlineCandidate = components['schemas']['OnlineCandidate'];
 
 /* Mirrors of asyncapi.yaml's schemas: the room's WebSocket payloads are not generated yet. */
 
@@ -29,9 +28,7 @@ export type QueueItem = {
   id: string;
   guestId: string;
   singerName: string;
-  sourceType: 'local' | 'online_live';
-  songId?: string;
-  onlineCandidate?: OnlineCandidate;
+  songId: string;
   title: string;
   artist?: string;
   duetPartnerId?: string;
@@ -39,10 +36,8 @@ export type QueueItem = {
   vocalPreset: 'full_backing' | 'guide_vocals' | 'acapella';
 };
 
-/** A request to queue (`queue.add`): a library song or an online track. */
-export type QueueAdd =
-  | { sourceType: 'local'; songId: string }
-  | { sourceType: 'online_live'; onlineCandidate: OnlineCandidate };
+/** A request to queue (`queue.add`): a library song. */
+export type QueueAdd = { songId: string };
 
 export type PlaybackState = {
   status: 'idle' | 'loading' | 'playing' | 'paused';

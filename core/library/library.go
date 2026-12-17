@@ -100,8 +100,8 @@ type Capabilities struct {
 	VideoHasBurnedLyrics bool `json:"videoHasBurnedLyrics"`
 }
 
-// Alignment says how many lyric lines the ai-separator CLI tried to word-align and how many it
-// kept, and how far it moved the whole record first.
+// Alignment says how many lyric lines ksong tried to word-align and how many it kept, and how far
+// it moved the whole record first.
 type Alignment struct {
 	Lines   int `json:"lines"`
 	Aligned int `json:"aligned"`
@@ -163,17 +163,19 @@ func Reachable(ctx context.Context, db *sql.DB, dir string) bool {
 	return err == nil && !held
 }
 
-// staleSave is how old a .saving-* folder must be to be left by a save that crashed (SaveBundle
-// renames it when done) rather than one in progress.
+// staleSave is how old a .saving-* folder must be to be left by a save that crashed (ksong writes
+// a bundle under that hidden name, then renames it) rather than one in progress.
 const staleSave = time.Hour
 
 // Scan indexes every audio and video file, every MP3+G song in a zip (zipSongs) and every .ksong
-// bundle under dir: new and changed ones are read (files probed with ffprobe) and stored, ones
-// that are gone are removed. Unchanged files and zips are skipped, so rescans are cheap; a lyrics sidecar added or edited beside a file counts as a
-// change, and a bundle changes with its manifest. A bundle moved within dir keeps its row (and
-// lyric offset); a second bundle with a song id indexed elsewhere in dir is skipped. A folder that
-// is not Reachable changes nothing: Scan returns ErrFolderOffline. Folders crashed saves left in
-// dir are removed.
+// bundle under dir, one music folder: new and changed ones are read (files probed with ffprobe)
+// and stored, ones under dir that are gone are removed; other folders' songs are left alone.
+// Unchanged files and zips are skipped, so rescans are cheap; a lyrics sidecar added or edited
+// beside a file counts as a change, and a bundle changes with its manifest. A bundle moved within
+// dir keeps its row (and lyric offset); a second bundle with a song id indexed at another path
+// that is still there (a copy, in this folder or another) is skipped. A folder that is not
+// Reachable changes nothing: Scan returns ErrFolderOffline. Folders crashed saves left in dir are
+// removed.
 // shortcut: one file at a time; add a worker pool when libraries get big.
 func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) {
 	dir, err = filepath.Abs(dir)
@@ -220,7 +222,8 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 				return err
 			}
 			size, modTime := info.Size(), info.ModTime().UnixNano()
-			if old := zipped[path]; len(old) > 0 && known[old[0]].Size == size && known[old[0]].ModTime == modTime {
+			if old := zipped[path]; len(old) > 0 && known[old[0]].Size == size && known[old[0]].ModTime == modTime &&
+				!slices.ContainsFunc(old, func(p string) bool { return known[p].ID != songID(p) }) {
 				for _, p := range old {
 					seen[p] = true
 				}
@@ -270,7 +273,8 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 			}
 		}
 		seen[path] = true
-		if k, ok := known[path]; ok && k.Size == size && k.ModTime == modTime {
+		// A file indexed before song ids came from the whole path is read again, keeping its nudge.
+		if k, ok := known[path]; ok && k.Size == size && k.ModTime == modTime && (bundle || k.ID == songID(path)) {
 			return skip
 		}
 		var song index.Song
@@ -283,7 +287,7 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 			slog.Warn("library: skipping file", "path", path, "err", err)
 			return skip
 		}
-		if bundle && indexedElsewhere(ctx, db, dir, path, song.ID) {
+		if bundle && indexedElsewhere(ctx, db, path, song.ID) {
 			delete(seen, path) // a song indexed at this path before, which it no longer holds, goes
 			return skip
 		}
@@ -301,7 +305,7 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 	// A folder that held songs and is now empty is more likely an unmounted drive than a deleted
 	// library: its songs stay until files show up again.
 	for path, k := range known {
-		if !seen[path] && !added[k.ID] && (len(seen) > 0 || !strings.HasPrefix(path, dir+string(filepath.Separator))) {
+		if len(seen) > 0 && !seen[path] && !added[k.ID] && strings.HasPrefix(path, dir+string(filepath.Separator)) {
 			if err := index.DeleteSong(ctx, db, k.ID); err != nil {
 				return indexed, err
 			}
@@ -313,13 +317,13 @@ func Scan(ctx context.Context, db *sql.DB, dir string) (indexed int, err error) 
 // duplicates are the bundles Scan skipped for indexedElsewhere, so each is logged once.
 var duplicates sync.Map
 
-// indexedElsewhere reports whether a bundle's song id is indexed at another path in dir that is
-// still there, as with a copied bundle: indexing both would flip the song between them each scan.
-// A path outside dir does not count, as this scan drops it, nor does the same folder under
-// another name (a rename that changes only case, on a case-insensitive disk).
-func indexedElsewhere(ctx context.Context, db *sql.DB, dir, path, id string) bool {
+// indexedElsewhere reports whether a bundle's song id is indexed at another path that is still
+// there, as with a bundle copied within its folder or to another music folder: indexing both
+// would flip the song between them each scan. The same folder under another name (a rename that
+// changes only case, on a case-insensitive disk) does not count.
+func indexedElsewhere(ctx context.Context, db *sql.DB, path, id string) bool {
 	other, err := index.GetSong(ctx, db, id)
-	if err != nil || other.Path == path || !strings.HasPrefix(other.Path, dir+string(filepath.Separator)) {
+	if err != nil || other.Path == path {
 		return false
 	}
 	held, err := os.Stat(other.Path)
@@ -335,7 +339,7 @@ func indexedElsewhere(ctx context.Context, db *sql.DB, dir, path, id string) boo
 	return true
 }
 
-// sweep removes a folder in dir that a crashed SaveBundle left.
+// sweep removes a folder in dir that a crashed save left.
 func sweep(dir, path string, d fs.DirEntry) {
 	if filepath.Dir(path) != dir || !strings.HasPrefix(d.Name(), ".saving-") {
 		return
@@ -348,41 +352,52 @@ func sweep(dir, path string, d fs.DirEntry) {
 	}
 }
 
-// RescanEvery is how often Watch rescans the music folder.
+// RescanEvery is how often Watch rescans the music folders.
 const RescanEvery = 10 * time.Second
 
-// Watch scans folder() now and then every interval until ctx is done, so songs added, changed or
-// removed show up without a restart. folder is read each round, so it may change ("" skips a
-// round); mu is held during each scan. Errors, ErrFolderOffline included, are logged once until
-// they change, and the next round tries again.
+// Watch scans every folder of folders now, then every interval and whenever a folder is added
+// or removed, until ctx is done, so songs added, changed or removed show up without a restart.
+// Songs under none of the folders (one a host is no longer started with) leave the library
+// first. Errors, ErrFolderOffline included, are logged once per folder until they change, and the
+// next round tries again.
 // shortcut: polling, one stat per file a round (Scan skips unchanged files): fine for some ten
 // thousand songs, and network shares often send no file events anyway. Switch to file events
 // if rounds get slow.
-func Watch(ctx context.Context, db *sql.DB, folder func() string, every time.Duration, mu sync.Locker) {
+func Watch(ctx context.Context, db *sql.DB, folders *Folders, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
-	last := ""
+	last := map[string]string{} // each folder's last error
+	if paths, err := folders.Paths(ctx); err == nil {
+		logOverlaps(paths)
+	}
 	for {
-		if dir := folder(); dir != "" {
-			mu.Lock()
+		paths, err := folders.Paths(ctx)
+		if err == nil {
+			err = index.DeleteSongsOutside(ctx, db, paths)
+		}
+		if err != nil && ctx.Err() == nil {
+			slog.Error("library folders", "err", err)
+			paths = nil
+		}
+		for _, dir := range paths {
 			start := time.Now()
 			n, err := Scan(ctx, db, dir)
-			mu.Unlock()
 			switch {
-			case err != nil && ctx.Err() == nil && err.Error() != last:
+			case err != nil && ctx.Err() == nil && err.Error() != last[dir]:
 				slog.Error("library scan", "dir", dir, "err", err)
 			case err == nil && n > 0:
 				slog.Info("library scanned", "dir", dir, "newOrChanged", n, "took", time.Since(start).Round(time.Millisecond))
 			}
-			last = ""
+			last[dir] = ""
 			if err != nil {
-				last = err.Error()
+				last[dir] = err.Error()
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-folders.wake:
 		}
 	}
 }
@@ -434,7 +449,7 @@ func probeSong(ctx context.Context, ffprobe, ffmpeg, dir, path, file, mime strin
 	}
 	m := Manifest{
 		SchemaVersion: 1,
-		ID:            songID(rel),
+		ID:            songID(path),
 		Title:         title,
 		Artist:        artist,
 		Album:         tags["album"],
@@ -637,8 +652,9 @@ func titleFromName(name, artist string) (string, string) {
 	return name, artist
 }
 
-// songID derives a stable lowercase UUID (version 8) from the file's path in the library, so a
-// song keeps its id across rescans and restarts.
+// songID derives a stable lowercase UUID (version 8) from the file's absolute path, so a song
+// keeps its id across rescans and restarts, and two music folders holding the same file names
+// keep apart.
 func songID(rel string) string {
 	b := sha256.Sum256([]byte(rel))
 	b[6] = b[6]&0x0f | 0x80

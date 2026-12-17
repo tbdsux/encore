@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"io"
 	"log"
 	"log/slog"
@@ -10,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/encore-karaoke/encore/core/index"
+	"github.com/encore-karaoke/encore/core/library"
 )
 
 func TestLogTo(t *testing.T) {
@@ -53,78 +52,33 @@ func TestLogTo(t *testing.T) {
 	}
 }
 
-func TestLibraryFolder(t *testing.T) {
-	l := &Library{settings: filepath.Join(t.TempDir(), "settings.json")}
-	if got := l.Folder(); got != "" {
-		t.Errorf("Folder before a choice = %q", got)
-	}
-	if err := os.WriteFile(l.settings, []byte(`{"musicFolder":"/Music"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := l.Folder(); got != "/Music" {
-		t.Errorf("Folder = %q", got)
-	}
-}
-
-func TestWhileJobs(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	db, err := index.Open(ctx, filepath.Join(t.TempDir(), "encore.db"))
+func TestMigrateFolder(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	db, err := index.Open(ctx, filepath.Join(dir, "encore.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	events := make(chan string, 10)
-	idle := make(chan struct{}, 1)
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		whileJobs(ctx, db, 5*time.Millisecond, []string{index.JobDownload}, func() func() {
-			events <- "hold"
-			return func() { events <- "release" }
-		}, func() {
-			select {
-			case idle <- struct{}{}:
-			default:
-			}
-		})
-	}()
-	waitIdle := func() {
-		t.Helper()
-		select {
-		case <-idle:
-		case <-time.After(5 * time.Second):
-			t.Fatal("no idle check")
-		}
-	}
-	// A check that finds no job is idle even when none was held: jobs may come and go between two.
-	waitIdle()
-	next := func(want string) {
-		t.Helper()
-		select {
-		case got := <-events:
-			if got != want {
-				t.Fatalf("got %s, want %s", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("no %s", want)
-		}
-	}
-	job, err := index.AddJob(ctx, db, index.Job{Type: index.JobDownload, CatalogID: "c1"})
+	music, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	next("hold")
-	time.Sleep(50 * time.Millisecond) // more checks while active hold nothing more
-	if err := index.FinishJob(ctx, db, job.ID, index.JobDone, "", ""); err != nil {
+	settings := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"musicFolder":"`+music+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	next("release")
-	<-idle // one may be left from before the hold
-	waitIdle()
-	cancel()
-	<-stopped
-	if len(events) != 0 {
-		t.Errorf("%d more events after the jobs ended", len(events))
+	folders := library.NewFolders(db, nil)
+	migrateFolder(ctx, folders, settings)
+	if paths, err := folders.Paths(ctx); err != nil || len(paths) != 1 || paths[0] != music {
+		t.Errorf("folders after the migration = %q, %v; want the old music folder", paths, err)
+	}
+	if _, err := os.Stat(settings); !os.IsNotExist(err) {
+		t.Errorf("settings.json is still there: %v", err)
+	}
+	migrateFolder(ctx, folders, settings) // nothing left to move: a no-op
+	if paths, _ := folders.Paths(ctx); len(paths) != 1 {
+		t.Errorf("a second start changed the folders: %q", paths)
 	}
 }
 

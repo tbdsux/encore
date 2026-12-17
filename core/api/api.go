@@ -1,21 +1,18 @@
 package api
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"io/fs"
 	"net/http"
 
-	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 // ProtocolVersion is the wire contract version; it must equal PROTOCOL_VERSION in
 // packages/protocol (a test checks it).
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // Options configures the handler returned by New.
 type Options struct {
@@ -25,17 +22,13 @@ type Options struct {
 	Web fs.FS
 	// Songs is the library index (core/index); nil serves an empty library.
 	Songs *sql.DB
-	// Online searches and fetches online audio; nil, or no yt-dlp on PATH, turns it off.
-	Online *sources.YtDlp
 	// Lyrics finds synced lyrics for songs without an .lrc file; nil turns lookups off.
 	Lyrics *lyrics.LRCLIB
 	// CacheDir keeps the audio taken out of video songs; "" plays them without sound.
 	CacheDir string
-	// Library returns the music folder, which Save Offline (POST /downloads) saves songs into;
-	// nil, or "", turns saving off.
-	Library func() string
-	// Catalog is the song catalog (core/catalog); nil serves an empty one.
-	Catalog *catalog.Catalog
+	// Folders are the music folders the library scans, managed under /api/v1/library/folders; nil
+	// serves none.
+	Folders *library.Folders
 	// TrustedOrigins are origins besides this server's own whose pages may change things here
 	// and open the room socket (scheme://host, as http.CrossOriginProtection takes them): the
 	// desktop app's own pages.
@@ -47,32 +40,25 @@ type SystemInfo struct {
 	ProtocolVersion int          `json:"protocolVersion"`
 	ServerVersion   string       `json:"serverVersion"`
 	Capabilities    Capabilities `json:"capabilities"`
-	YtDlpVersion    string       `json:"ytDlpVersion,omitempty"`
-	MusicFolder     bool         `json:"musicFolder"`
 }
 
 // Capabilities reports which optional features this server offers.
 type Capabilities struct {
-	YtDlpAvailable        bool `json:"ytDlpAvailable"`
-	LrclibMirrorReady     bool `json:"lrclibMirrorReady"`
-	HostPinEnabled        bool `json:"hostPinEnabled"`
-	GuestDownloadsAllowed bool `json:"guestDownloadsAllowed"`
+	LrclibMirrorReady bool `json:"lrclibMirrorReady"`
+	HostPinEnabled    bool `json:"hostPinEnabled"`
 }
 
 // New returns the handler for /api/v1, /ws and, when opts.Web is set, the web app.
 func New(opts Options) http.Handler {
 	mux := http.NewServeMux()
 	hub := newHub(opts)
-	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, r *http.Request) {
-		info := systemInfo(r.Context(), opts)
+	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, _ *http.Request) {
+		info := SystemInfo{ProtocolVersion: ProtocolVersion, ServerVersion: opts.Version}
 		info.Capabilities.HostPinEnabled = hub.PINEnabled()
-		info.Capabilities.GuestDownloadsAllowed = !hub.PINEnabled() || hub.GuestDownloads()
 		writeJSON(w, http.StatusOK, "application/json", info)
 	})
 	songRoutes(mux, opts)
-	downloadRoutes(mux, opts)
-	jobRoutes(mux, opts)
-	catalogRoutes(mux, opts)
+	folderRoutes(mux, opts)
 	fixRoutes(mux, opts)
 	roomRoutes(mux, hub)
 	if opts.Web != nil {
@@ -81,23 +67,6 @@ func New(opts Options) http.Handler {
 		mux.HandleFunc("/", notFound)
 	}
 	return guard(opts, hub, mux)
-}
-
-// systemInfo reports what this server can do now.
-func systemInfo(ctx context.Context, opts Options) SystemInfo {
-	info := SystemInfo{
-		ProtocolVersion: ProtocolVersion,
-		ServerVersion:   opts.Version,
-		Capabilities:    Capabilities{YtDlpAvailable: opts.Online.Available()},
-	}
-	if info.Capabilities.YtDlpAvailable {
-		info.YtDlpVersion = opts.Online.Version(ctx)
-	}
-	if opts.Library != nil && opts.Songs != nil { // saving needs both, as in POST /downloads
-		dir := opts.Library()
-		info.MusicFolder = dir != "" && library.Reachable(ctx, opts.Songs, dir) // Reachable("") checks the working directory
-	}
-	return info
 }
 
 // notFound answers with an RFC 9457 problem, as every /api error does.

@@ -16,9 +16,20 @@ export function coverUrl(song: Pick<Manifest, 'id'>): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** A queued song's cover: the online thumbnail, or the generated one. */
-export const itemCover = (item: QueueItem): string =>
-  item.onlineCandidate?.thumbnailUrl ?? coverUrl({ id: item.songId ?? item.id });
+/** A queued song's cover. */
+export const itemCover = (item: QueueItem): string => coverUrl({ id: item.songId });
+
+/** Shows the `backticked` commands of a hint as code. */
+export const withCode = (text: string) =>
+  text.split('`').map((part, i) =>
+    i % 2 ? (
+      <code key={part} className="rounded-xs bg-surface-sunken px-1 font-mono">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
 
 /** Square cover thumbnail; decorative, the row beside it names the song. */
 export function Cover({ song, className }: { song: Manifest; className?: string }) {

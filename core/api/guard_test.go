@@ -23,8 +23,11 @@ func TestHostPIN(t *testing.T) {
 	asHost := "Authorization: Bearer " + host.GuestToken
 
 	// PIN off: anyone hosts and anyone changes the library, as before.
-	if rec := send(t, h, "POST", "/api/v1/jobs/retry-failed", ""); rec.Code == http.StatusForbidden {
-		t.Errorf("PIN off, retry-failed with no token = %d", rec.Code)
+	if rec := send(t, h, "POST", "/api/v1/library/folders", `{"path":"relative"}`); rec.Code == http.StatusForbidden {
+		t.Errorf("PIN off, adding a folder with no token = %d", rec.Code)
+	}
+	if rec := send(t, h, "GET", "/api/v1/library/browse", ""); rec.Code != http.StatusOK {
+		t.Errorf("PIN off, browsing with no token = %d", rec.Code)
 	}
 	if rec := send(t, h, "PATCH", settings, `{"hostPinEnabled":true,"hostPin":"48"}`, asHost); rec.Code != http.StatusBadRequest {
 		t.Errorf("a 2-digit PIN = %d %s", rec.Code, rec.Body)
@@ -33,7 +36,7 @@ func TestHostPIN(t *testing.T) {
 		!decode[party.Settings](t, rec).HostPinEnabled {
 		t.Fatalf("turn the PIN on = %d %s", rec.Code, rec.Body)
 	}
-	if info := decode[SystemInfo](t, get(t, h, "/api/v1/system/info")); !info.Capabilities.HostPinEnabled || info.Capabilities.GuestDownloadsAllowed {
+	if info := decode[SystemInfo](t, get(t, h, "/api/v1/system/info")); !info.Capabilities.HostPinEnabled {
 		t.Errorf("capabilities with the PIN on = %+v", info.Capabilities)
 	}
 
@@ -76,11 +79,9 @@ func TestHostPIN(t *testing.T) {
 		{"DELETE", "/api/v1/songs/01JF8Z5Q4N2V7XK3M9T6R8W0YD", ""},
 		{"PATCH", "/api/v1/songs/01JF8Z5Q4N2V7XK3M9T6R8W0YD/offset", `{"lyricOffsetMs":100}`},
 		{"PUT", "/api/v1/songs/01JF8Z5Q4N2V7XK3M9T6R8W0YD/lyrics", `{"lrc":""}`},
-		{"POST", "/api/v1/downloads", `{"url":"https://youtu.be/dQw4w9WgXcQ"}`},
-		{"POST", "/api/v1/catalog/packs", `{"title":"Mine"}`},
-		{"POST", "/api/v1/catalog/42/fetch", `{}`},
-		{"POST", "/api/v1/jobs/retry-failed", ""},
-		{"POST", "/api/v1/jobs/x/cancel", ""},
+		{"POST", "/api/v1/library/folders", `{"path":"relative"}`},
+		{"DELETE", "/api/v1/library/folders/x", ""},
+		{"GET", "/api/v1/library/browse", ""}, // the server's own folders: the host's to see
 	} {
 		if rec := send(t, h, route.method, route.path, route.body); rec.Code != http.StatusForbidden {
 			t.Errorf("%s %s with no token = %d", route.method, route.path, rec.Code)
@@ -96,17 +97,14 @@ func TestHostPIN(t *testing.T) {
 	if ada.GuestToken == "" {
 		t.Error("a guest can't join under the PIN")
 	}
-	if rec := send(t, h, "PATCH", settings, `{"allowGuestDownloads":true}`, "Authorization: Bearer "+ada.GuestToken); rec.Code != http.StatusForbidden {
+	if rec := send(t, h, "PATCH", settings, `{"fairRotation":false}`, "Authorization: Bearer "+ada.GuestToken); rec.Code != http.StatusForbidden {
 		t.Errorf("a guest's PATCH settings = %d", rec.Code)
 	}
-	if rec := send(t, h, "PATCH", settings, `{"allowGuestDownloads":true}`, asHost); rec.Code != http.StatusOK {
-		t.Fatalf("allow guest downloads = %d %s", rec.Code, rec.Body)
+	if rec := send(t, h, "PATCH", settings, `{"fairRotation":false}`, asHost); rec.Code != http.StatusOK {
+		t.Fatalf("the host's PATCH settings = %d %s", rec.Code, rec.Body)
 	}
-	if rec := send(t, h, "POST", "/api/v1/downloads", `{"url":"https://youtu.be/dQw4w9WgXcQ"}`); rec.Code == http.StatusForbidden {
-		t.Errorf("a guest's Save Offline when the room allows it = %d", rec.Code)
-	}
-	if rec := send(t, h, "POST", "/api/v1/jobs/retry-failed", ""); rec.Code != http.StatusForbidden {
-		t.Errorf("guest downloads opened another route: %d", rec.Code)
+	if rec := send(t, h, "GET", "/api/v1/library/folders", ""); rec.Code != http.StatusOK {
+		t.Errorf("a guest listing the music folders = %d", rec.Code)
 	}
 
 	// Wrong guesses lock the address out, with the wait in Retry-After.

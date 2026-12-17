@@ -74,12 +74,9 @@ function Singing({
   item: QueueItem;
 }) {
   const { playback } = state;
-  const { data: song } = useQuery({
-    ...songQuery(item.songId ?? ''),
-    enabled: item.songId !== undefined,
-  });
+  const { data: song } = useQuery(songQuery(item.songId));
   const { data: lyrics } = useQuery(lyricsQuery(item));
-  const duration = song?.durationMs ?? item.onlineCandidate?.durationMs ?? Infinity;
+  const duration = song?.durationMs ?? Infinity;
   const ms = Math.min(usePlaybackPosition(playback, room.playbackAt), duration);
   const lyricMs = ms - playback.lyricOffsetMs;
   const lines = useMemo(

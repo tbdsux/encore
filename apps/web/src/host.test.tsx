@@ -16,7 +16,6 @@ const room: Room = {
   settings: {
     fairRotation: true,
     hostPinEnabled: false,
-    allowGuestDownloads: false,
     stageTheme: 'lyrics_first',
   },
 };

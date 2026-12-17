@@ -67,7 +67,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Unified local FTS5 search plus cached online flat search. */
+        /** FTS5 search of the library. */
         get: operations["searchSongs"];
         put?: never;
         post?: never;
@@ -91,7 +91,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a song from the library (host only).
-         * @description Moves the song's folder `.ksong` bundle into `.encore-trash` in its music folder, which scans skip, removes it from the library, cancels its jobs and unlinks its catalog entry. Answers 404 for an unknown song and 409 when the song is not a folder bundle.
+         * @description Moves the song's folder `.ksong` bundle into `.encore-trash` in its music folder, which scans skip, and removes it from the library. Answers 404 for an unknown song and 409 when the song is not a folder bundle.
          */
         delete: operations["deleteSong"];
         options?: never;
@@ -112,7 +112,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a song's lyrics as checked (Looks good).
-         * @description Sets `reviewed` in the bundle's manifest, so the catalog counts the song as ready; new lyrics clear it. Answers 404 for an unknown song and 409 when the song is not a folder `.ksong` bundle.
+         * @description Sets `reviewed` in the bundle's manifest, so the song no longer shows as needing review; new lyrics clear it. Answers 404 for an unknown song and 409 when the song is not a folder `.ksong` bundle.
          */
         post: operations["reviewSong"];
         delete?: never;
@@ -133,7 +133,7 @@ export interface paths {
         get: operations["getSongLyrics"];
         /**
          * Replace a song's lyrics with another LRCLIB record or the user's own `.lrc`.
-         * @description The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), and `reviewed`, `alignment` and `capabilities.hasWordSync` are cleared. The `ai-separator` CLI (`tools/ai-separator`) word-syncs them; Encore picks its output up on the next folder rescan. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle and 503 when LRCLIB cannot be reached.
+         * @description The lyrics become the bundle's line-timed source (`lyrics.line.json`) and `lyrics.json`, `source.lyrics` names the record (none for an `.lrc`), and `reviewed`, `alignment` and `capabilities.hasWordSync` are cleared. `ksong separate --resync` (`tools/ksong`) word-syncs them; Encore picks its output up on the next folder rescan. Answers 400 when `lrc` has no timed lines, 404 for an unknown song or LRCLIB record, 409 when the song is not a folder `.ksong` bundle and 503 when LRCLIB cannot be reached.
          */
         put: operations["replaceSongLyrics"];
         post?: never;
@@ -219,7 +219,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`; for a video song, its audio track). */
+        /**
+         * Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`; for a video song, its audio track).
+         * @description Answers 409 while the song's music folder is not connected (an unplugged drive).
+         */
         get: operations["streamSongAsset"];
         put?: never;
         post?: never;
@@ -251,51 +254,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/live/proxy/{streamToken}": {
-        parameters: {
-            query?: {
-                /** @description `audio`, or `video`: the picture alone (MP4, at most 720p), played muted beside the audio. */
-                asset?: "audio" | "video";
-            };
-            header?: {
-                /** @description HTTP byte range, e.g. `bytes=0-`. */
-                Range?: components["parameters"]["Range"];
-            };
-            path: {
-                streamToken: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * Stream resolved online media over the LAN to Stage clients.
-         * @description The token is an `OnlineCandidate` id. The server fetches the media on first use, so the first request can take a few seconds (longer for video).
-         */
-        get: operations["proxyLiveStream"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/lyrics/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Lyrics from LRCLIB for a free-text title, e.g. an online track's video title. */
-        get: operations["searchLyrics"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sync/diff": {
         parameters: {
             query?: never;
@@ -313,27 +271,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/downloads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Save an online track offline. With the Host PIN on, guests need the room's Allow Guest Downloads.
-         * @description The track is saved into the music folder as a `.ksong` bundle with its LRCLIB lyrics. Until the job queue exists the server answers once the song is saved, with a `done` job naming the new song. A track already saved is not downloaded again.
-         */
-        post: operations["createDownload"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/jobs": {
+    "/library/folders": {
         parameters: {
             query?: never;
             header?: never;
@@ -341,19 +279,23 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Recent download jobs, newest first.
-         * @description Every queued and running job, every failed one that retry-failed would queue again, and the most recent others. Jobs are persisted in the library database, so they survive restarts; a job left running by a crash is queued again at startup, unless Encore crashed during it three times.
+         * The music folders the library scans.
+         * @description Pinned folders, the ones the host was started with (`-library-dir`), come first; the app cannot remove them.
          */
-        get: operations["listJobs"];
+        get: operations["listFolders"];
         put?: never;
-        post?: never;
+        /**
+         * Add a music folder (host only); the library scans it at once.
+         * @description Answers 400, saying why in `detail`, for a relative path, no folder there, a file, the root of a disk, a folder already scanned, or one inside or holding a folder already scanned.
+         */
+        post: operations["addFolder"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/jobs/{id}/cancel": {
+    "/library/folders/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -364,293 +306,28 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Cancel a queued or running job.
-         * @description A running job is stopped and leaves the song as it was. Answers 404 for an unknown job and 409 when it already finished.
-         */
-        post: operations["cancelJob"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/jobs/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stop all queued and running jobs, or those of one pack.
-         * @description With `pack`, cancels the downloads of the pack's entries. Answers 404 for an unknown pack.
-         */
-        post: operations["cancelJobs"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/jobs/retry-failed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Queue every failed job again, with its attempts reset.
-         * @description A failed job that a newer job for the same song or catalog entry replaced stays failed.
-         */
-        post: operations["retryFailedJobs"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/packs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Packs of the song catalog.
-         * @description The curated packs, then pack `mine` once the user added a song, then the packs the user made (`user` set), oldest first.
-         */
-        get: operations["listCatalogPacks"];
-        put?: never;
-        /**
-         * Make an empty pack of the user's own.
-         * @description Answers 400 for a title that is empty or longer than 60 characters once trimmed, and 409 when another pack the user made has the title, letter case aside.
-         */
-        post: operations["createCatalogPack"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/packs/{pack}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         post?: never;
         /**
-         * Delete a pack the user made.
-         * @description Its songs stay in their other packs and in the library; a song in neither leaves the catalog, and its queued download is cancelled. Answers 404 for any other pack.
+         * Remove a music folder and its songs from the library (host only); its files stay as they are.
+         * @description Answers 404 for an unknown folder and 409 for a pinned one.
          */
-        delete: operations["deleteCatalogPack"];
+        delete: operations["removeFolder"];
         options?: never;
         head?: never;
-        /**
-         * Rename a pack the user made.
-         * @description Answers 400 for a title that is empty or longer than 60 characters once trimmed, 404 for any other pack, and 409 when another pack the user made has the title, letter case aside.
-         */
-        patch: operations["renameCatalogPack"];
+        patch?: never;
         trace?: never;
     };
-    "/catalog/packs/import": {
+    "/library/browse": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Make a pack of the user's own from a pack file.
-         * @description All or nothing. Each song joins the catalog entry of its artist and title, or becomes a new entry with the file's facts, looked up online only when fetched. The file's `id` and `description` are not kept. Answers 400 with why for a file that is not a valid pack (unknown fields, a bad title, no songs or over 1000, a song without a title or artist, with a bad year, language or genres, or twice), 409 when another pack the user made has its title and 413 for a file over 1 MB.
-         */
-        post: operations["importCatalogPack"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/packs/{pack}/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * One of the user's packs as a pack file, to save.
-         * @description For pack `mine` or a pack the user made; `/catalog/packs/import` reads it back. Its songs are by artist and title, its `id` the title's slug. Sent as an attachment named after that id. Answers 404 for any other pack.
-         */
-        get: operations["exportCatalogPack"];
+        /** The folders inside a folder of the machine Encore runs on, to pick a music folder (host only). */
+        get: operations["browseFolders"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/packs/{pack}/entries/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put a catalog song in a pack the user made.
-         * @description Doing it again changes nothing. Answers 404 for any other pack or an unknown entry.
-         */
-        put: operations["addCatalogPackEntry"];
-        post?: never;
-        /**
-         * Take a catalog song out of pack `mine` or a pack the user made.
-         * @description A song left in no pack and not in the library leaves the catalog, and its queued download is cancelled; a library song stays. Answers 404 for any other pack or an unknown entry.
-         */
-        delete: operations["removeCatalogPackEntry"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Catalog songs with their fetch status. */
-        get: operations["searchCatalog"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/more": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Songs outside the catalog that LRCLIB has synced lyrics for.
-         * @description Answers 400 for an empty `q` and 503 when LRCLIB is unreachable.
-         */
-        get: operations["searchCatalogMore"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/entries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Add a song from `/catalog/more` to the catalog and fetch it.
-         * @description The entry joins pack `mine` with `user` set, and its fetch is queued. Answers 404 for an unknown LRCLIB record and 503 when the server has no yt-dlp or no music folder, or LRCLIB cannot be reached.
-         */
-        post: operations["createCatalogEntry"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/{id}/fetch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Fetch a catalog song into the music folder.
-         * @description Queues an `offline_download` job that finds the song's synced lyrics on LRCLIB and its original recording online, saves it as a `.ksong` bundle. With `videoId` it downloads that upload instead, even when the entry already has a song; the new bundle replaces the song, whose old bundle moves to `.encore-trash`. Answers 400 for an invalid `videoId`, 404 for an unknown entry and 503 when the server has no yt-dlp or no music folder.
-         */
-        post: operations["fetchCatalogEntry"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/{id}/candidates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * Other uploads of a catalog song, to pick instead of the one it was fetched from.
-         * @description The uploads the fetch ranked for the song's synced lyrics, best first, without the one its song came from. Answers 404 for an unknown entry and 503 when the server has no yt-dlp or LRCLIB cannot be reached.
-         */
-        get: operations["listCatalogCandidates"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/packs/{pack}/fetch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Fetch every song of a catalog pack.
-         * @description Queues an `offline_download` job for every entry of the pack that has no song and no queued or running job; for an empty pack the user made, none. Answers 404 for an unknown pack and 503 when the server has no yt-dlp or no music folder.
-         */
-        post: operations["fetchCatalogPack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -779,14 +456,9 @@ export interface components {
             protocolVersion: number;
             serverVersion: string;
             capabilities: {
-                ytDlpAvailable: boolean;
                 lrclibMirrorReady: boolean;
                 hostPinEnabled: boolean;
-                guestDownloadsAllowed: boolean;
             };
-            ytDlpVersion?: string;
-            /** @description A music folder is set and reachable. */
-            musicFolder?: boolean;
         };
         /** @description The PIN; none to renew the host token sent as the bearer token. */
         HostPinRequest: {
@@ -803,26 +475,8 @@ export interface components {
         };
         SearchResults: {
             songs: components["schemas"]["manifest.schema"][];
-            online: components["schemas"]["OnlineCandidate"][];
-        };
-        /** @description Unresolved online search result (flat search; streams resolve when picked). */
-        OnlineCandidate: {
-            /** @description Adapter-specific media id. */
-            id: string;
-            /** Format: uri */
-            url: string;
-            title: string;
-            channel?: string;
-            durationMs?: number;
-            /** Format: uri */
-            thumbnailUrl?: string;
-            /** @description An LRCLIB synced-lyrics match exists. */
-            hasSyncedLyrics?: boolean;
-            /** @description Found in `karaoke` mode. The video shows its own lyrics, so clients play it (`/live/proxy/{id}?asset=video`) and hide their text lyrics. */
-            karaokeVideo?: boolean;
-        };
-        OnlineCandidateList: {
-            results: components["schemas"]["OnlineCandidate"][];
+            /** @description Ids of the `songs` whose music folder is not connected now (an unplugged drive). They don't play until it is. */
+            offline: string[];
         };
         /** @description An LRCLIB record of a library song. */
         LyricsCandidate: {
@@ -860,155 +514,33 @@ export interface components {
                 missingAssetHashes: components["schemas"]["sha256"][];
             }[];
         };
-        DownloadRequest: {
-            /**
-             * Format: uri
-             * @description Online media URL, e.g. an OnlineCandidate url.
-             */
-            url: string;
-            /** @description Save the video too, as a karaoke video that shows the lyrics (`videoHasBurnedLyrics`). */
-            karaokeVideo?: boolean;
-        };
-        Job: {
+        MusicFolder: {
             id: string;
-            /** @enum {unknown} */
-            type: "offline_download";
-            /** @enum {unknown} */
-            status: "queued" | "running" | "done" | "failed" | "cancelled";
-            songId?: components["schemas"]["id"];
-            /** @description The catalog entry an `offline_download` job fetches. */
-            catalogId?: string;
-            progress?: number;
-            /** @description Why the job failed or, while queued, why it waits. */
-            error?: string;
-            /** Format: date-time */
-            createdAt?: string;
-            /**
-             * Format: date-time
-             * @description When the job last started running.
-             */
-            startedAt?: string;
-            /**
-             * Format: date-time
-             * @description When a done, failed or cancelled job ended.
-             */
-            finishedAt?: string;
-            /** @description Times the job started since it was queued or retried. */
-            attempts?: number;
-            /** @description Set on the `done` job Save Offline answers when the track was already in the library. */
-            existing?: boolean;
+            /** @description Absolute, through its symlinks. */
+            path: string;
+            /** @description Set when the host started (`-library-dir`): the app cannot remove it. */
+            pinned: boolean;
+            /** @description False while it is not there, e.g. its drive is unplugged: its songs stay listed but do not play. */
+            connected: boolean;
+            songs: number;
         };
-        CancelJobsRequest: {
-            /** @description Only the jobs of this pack's entries (a `CatalogPack` id). */
-            pack?: string;
+        MusicFolderList: {
+            folders: components["schemas"]["MusicFolder"][];
         };
-        JobList: {
-            jobs: components["schemas"]["Job"][];
+        MusicFolderAdd: {
+            /** @description Absolute path of a folder on the machine Encore runs on. */
+            path: string;
         };
-        CatalogPack: {
-            id: string;
-            title: string;
-            description: string;
-            /** @description Songs in the pack. */
-            count: number;
-            /** @description Made by the user (`POST /catalog/packs` or `/catalog/packs/import`); only such packs take songs, are renamed and are deleted. Songs can be taken out of pack `mine` too. */
-            user?: boolean;
+        FolderPlace: {
+            name: string;
+            path: string;
         };
-        CatalogPackCreate: {
-            title: string;
-        };
-        /** @description A pack as a file, the shape of the curated packs in `core/catalog/packs/`. */
-        CatalogPackFile: {
-            id?: string;
-            title: string;
-            description?: string;
-            songs: {
-                title: string;
-                artist: string;
-                /** @description Left out when unknown. */
-                year?: number;
-                genres?: string[];
-                /** @description ISO 639-1 code, e.g. `en`; left out when unknown. */
-                language?: string;
-                duet?: boolean;
-            }[];
-        };
-        CatalogPackList: {
-            packs: components["schemas"]["CatalogPack"][];
-        };
-        /**
-         * @description Where a catalog song stands:
-         *     - `new`: never fetched, or its fetch was cancelled.
-         *     - `queued`, `fetching`: its `offline_download` job is queued or running, also one replacing its song with an upload the user picked (`songId` is the song until it is replaced).
-         *     - `unavailable`: no synced lyrics or no matching upload was found (`error` says which); fetching may be retried.
-         *     - `failed`: the fetch broke otherwise (`error`); fetching retries.
-         *     - `in_library`: a song is linked but has no stems yet: the `ai-separator` CLI (`tools/ai-separator`) splits it and word-syncs its lyrics.
-         *     - `ready`: the song has stems and, when it has lyrics, word sync that kept at least 80% of the lines.
-         *     - `needs_review`: the song has stems but no word sync, or word sync kept under 80% of the lines.
-         * @enum {unknown}
-         */
-        CatalogStatus: "new" | "queued" | "fetching" | "unavailable" | "failed" | "in_library" | "ready" | "needs_review";
-        CatalogEntry: {
-            /** @description Slug of artist and title, stable across packs and releases. */
-            id: string;
-            title: string;
-            artist: string;
-            year?: number;
-            decade?: components["schemas"]["decade"];
-            genres: string[];
-            /** @description ISO 639-1 code, e.g. `en`. */
-            language?: string;
-            duet: boolean;
-            /** @description Ids of the packs the song is in. */
-            packs: string[];
-            /** @description Added by the user from `/catalog/more`; such entries are in pack `mine`. */
-            user?: boolean;
-            status: components["schemas"]["CatalogStatus"];
-            songId?: components["schemas"]["id"];
-            /** @description Why the last fetch found nothing or failed, or why the song needs review; for a song, why an upload picked to replace it could not, until the next fetch. */
-            error?: string;
-            /** @description The linked song's manifest capabilities. */
-            capabilities?: components["schemas"]["capabilities"];
-            /** @description The linked song's lyric alignment. */
-            alignment?: components["schemas"]["alignment"];
-            /** @description The linked song's length. */
-            durationMs?: number;
-            /** @description The entry's queued or running `offline_download`. */
-            job?: {
-                /** @enum {unknown} */
-                status: "queued" | "running";
-                /** @description Jobs of the same type that run before it, the running one included. */
-                ahead: number;
-                /** Format: date-time */
-                startedAt?: string;
-            };
-        };
-        CatalogEntryList: {
-            entries: components["schemas"]["CatalogEntry"][];
-        };
-        CatalogFetch: {
-            /** @description A YouTube video id, from `/catalog/{id}/candidates` or a pasted link. */
-            videoId?: string;
-        };
-        CatalogEntryCreate: {
-            /** @description A `CatalogMore` lrclibId. */
-            lrclibId: string;
-        };
-        /** @description A song LRCLIB has synced lyrics for. */
-        CatalogMore: {
-            /** @description LRCLIB record id. */
-            lrclibId: string;
-            title: string;
-            artist: string;
-            album?: string;
-            durationMs: number;
-            /** @description The record has word-timed lyrics. */
-            hasWordSync: boolean;
-            /** @description The catalog entry of this song, when it already is one. */
-            catalogId?: string;
-        };
-        CatalogMoreList: {
-            results: components["schemas"]["CatalogMore"][];
+        FolderListing: {
+            /** @description The folder listed; empty for the places to start from. */
+            path: string;
+            /** @description The folder holding it; absent at the root and for the places. */
+            parent?: string;
+            folders: components["schemas"]["FolderPlace"][];
         };
         Avatar: {
             emoji: string;
@@ -1022,14 +554,12 @@ export interface components {
         RoomSettings: {
             fairRotation: boolean;
             hostPinEnabled: boolean;
-            allowGuestDownloads: boolean;
             stageTheme: components["schemas"]["StageTheme"];
         };
         RoomSettingsUpdate: {
             fairRotation?: boolean;
             hostPinEnabled?: boolean;
             hostPin?: components["schemas"]["HostPin"];
-            allowGuestDownloads?: boolean;
             stageTheme?: components["schemas"]["StageTheme"];
         };
         Room: {
@@ -1113,7 +643,7 @@ export interface components {
         };
         /**
          * Alignment
-         * @description Lyric lines the ai-separator CLI tried to word-align, and how many it kept.
+         * @description Lyric lines ksong tried to word-align, and how many it kept.
          */
         alignment: {
             lines: number;
@@ -1222,7 +752,7 @@ export interface components {
             lane: 0 | 1;
             text: string;
             /**
-             * @description Set by the ai-separator CLI's word sync: `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
+             * @description Set by ksong's word sync (ksong separate): `word` lines were aligned to the vocals, `line` lines kept their source stamps and sweep evenly.
              * @enum {unknown}
              */
             timing?: "word" | "line";
@@ -1438,11 +968,8 @@ export interface operations {
     searchSongs: {
         parameters: {
             query?: {
-                /** @description Words to match as prefixes of title, artist, album or lyrics; when nothing matches, titles and artists close to it despite typos. Omit it to list the local library; online search needs it. */
+                /** @description Words to match as prefixes of title, artist, album or lyrics; when nothing matches, titles and artists close to it despite typos. Omit it to list the library. */
                 q?: string;
-                scope?: "local" | "online";
-                /** @description Online only. `karaoke` appends "karaoke" to the query; `original` badges LRCLIB matches. */
-                onlineMode?: "karaoke" | "original";
                 genre?: string;
                 decade?: components["schemas"]["decade"];
                 /** @description Only songs with `duetMode` other than `solo`. */
@@ -1455,7 +982,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Matches. `online` is empty for `scope=local`, `songs` for `scope=online`. */
+            /** @description Matches, and which of them are on a drive that is not connected now. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1709,54 +1236,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    proxyLiveStream: {
-        parameters: {
-            query?: {
-                /** @description `audio`, or `video`: the picture alone (MP4, at most 720p), played muted beside the audio. */
-                asset?: "audio" | "video";
-            };
-            header?: {
-                /** @description HTTP byte range, e.g. `bytes=0-`. */
-                Range?: components["parameters"]["Range"];
-            };
-            path: {
-                streamToken: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: components["responses"]["Media"];
-            206: components["responses"]["PartialMedia"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    searchLyrics: {
-        parameters: {
-            query: {
-                /** @description Title text; bracketed parts such as "(Official Video)" are ignored. */
-                q: string;
-                /** @description Track length, to pick the matching recording and reject far-off ones. */
-                durationMs?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Synced lyrics when LRCLIB has them, else plain ones. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["lyrics.schema"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     diffSync: {
         parameters: {
             query?: never;
@@ -1782,7 +1261,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    createDownload: {
+    listFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Folders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicFolderList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addFolder: {
         parameters: {
             query?: never;
             header?: never;
@@ -1791,276 +1291,34 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DownloadRequest"];
+                "application/json": components["schemas"]["MusicFolderAdd"];
             };
         };
         responses: {
-            /** @description The track is already in the library; a `done` job naming its song, with `existing`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            /** @description Download job, queued or already done. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listJobs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Download jobs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelJob: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The cancelled job. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelJobs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CancelJobsRequest"];
-            };
-        };
-        responses: {
-            /** @description The jobs cancelled. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    retryFailedJobs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The jobs queued again. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listCatalogPacks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Catalog packs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogPackList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createCatalogPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogPackCreate"];
-            };
-        };
-        responses: {
-            /** @description The new pack. */
+            /** @description Added. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogPack"];
+                    "application/json": components["schemas"]["MusicFolder"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    deleteCatalogPack: {
+    removeFolder: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    renameCatalogPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogPackCreate"];
-            };
-        };
-        responses: {
-            /** @description The pack, renamed. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogPack"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    importCatalogPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogPackFile"];
-            };
-        };
-        responses: {
-            /** @description The new pack. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogPack"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    exportCatalogPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The pack file. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogPackFile"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    addCatalogPackEntry: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The song is in the pack. */
+            /** @description Removed. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2070,41 +1328,11 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    removeCatalogPackEntry: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The song is not in the pack. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    searchCatalog: {
+    browseFolders: {
         parameters: {
             query?: {
-                /** @description Words to match as prefixes of title or artist. Omit it to list by artist, then title. */
-                q?: string;
-                /** @description Only songs of this pack (a `CatalogPack` id). */
-                pack?: string;
-                genre?: string;
-                decade?: components["schemas"]["decade"];
-                /** @description Only duets. */
-                duet?: boolean;
-                status?: components["schemas"]["CatalogStatus"];
-                limit?: number;
+                /** @description An absolute path. Omit it for the places to start from (the home folder, each drive, the whole computer). */
+                path?: string;
             };
             header?: never;
             path?: never;
@@ -2112,145 +1340,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Matching catalog entries. */
+            /** @description Its folders by name, hidden ones left out; never files. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CatalogEntryList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    searchCatalogMore: {
-        parameters: {
-            query: {
-                /** @description Free text, e.g. title and artist. */
-                q: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description LRCLIB records, best match first. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogMoreList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createCatalogEntry: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogEntryCreate"];
-            };
-        };
-        responses: {
-            /** @description The catalog already has the song (same artist and title); its entry. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogEntry"];
-                };
-            };
-            /** @description The new entry, queued. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogEntry"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    fetchCatalogEntry: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CatalogFetch"];
-            };
-        };
-        responses: {
-            /** @description The entry's queued or running download job, or, when the entry already has a song, a `done` job naming the song. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Job"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listCatalogCandidates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Uploads, best first. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnlineCandidateList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    fetchCatalogPack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pack: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The jobs queued. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JobList"];
+                    "application/json": components["schemas"]["FolderListing"];
                 };
             };
             default: components["responses"]["Problem"];

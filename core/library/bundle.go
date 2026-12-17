@@ -4,16 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -42,7 +39,7 @@ func IsFolderBundle(path string) bool {
 var ErrNotFolderBundle = errors.New("library: the song is not a .ksong folder bundle")
 
 // LineLyrics is a folder bundle's line-timed source lyrics (lyrics.schema.json), kept beside
-// lyrics.json, which the ai-separator CLI rewrites word-timed from it.
+// lyrics.json, which ksong separate rewrites word-timed from it.
 const LineLyrics = "lyrics.line.json"
 
 // OpenAsset opens a file of a bundle by its manifest path, never reaching outside the bundle.
@@ -158,159 +155,6 @@ func IndexBundle(ctx context.Context, db *sql.DB, path string) (string, error) {
 	return song.ID, index.PutSong(ctx, db, song)
 }
 
-// NewSong is a song to save into the library, e.g. an online track.
-type NewSong struct {
-	Title, Artist string
-	DurationMs    int64
-	// Source is where the song came from (an online video's URL); the song's id derives from it.
-	Source string
-	// Audio is the audio file to copy in, of a type in AudioTypes.
-	Audio string
-	// Video, when set, is a muted video (.mp4) to copy in beside the audio.
-	Video string
-	// BurnedLyrics says the video shows the lyrics itself, as karaoke videos do.
-	BurnedLyrics bool
-	// Lyrics are optional; LyricsSource names the record they came from, when both its fields are set.
-	Lyrics       *lyrics.Lyrics
-	LyricsSource LyricsSource
-	// Duet makes the song a duet of singers A and B.
-	Duet bool
-	// Album, Year and Genres are optional; the manifest's decade follows from Year.
-	Album  string
-	Year   int
-	Genres []string
-}
-
-// SaveBundle writes s into dir as the bundle folder <name>.ksong, in the layout the ai-separator
-// CLI reads (manifest.json, audio, video.mp4, lyrics.json; tools/ai-separator/README.md), and
-// returns its path. It writes under a hidden name and renames the folder once complete, so a scan
-// never sees half a bundle; a bundle already at that path is kept as it is.
-func SaveBundle(ctx context.Context, dir, name string, s NewSong) (string, error) {
-	dir, err := filepath.Abs(dir) // as Scan indexes paths, or the next scan drops the song
-	if err != nil {
-		return "", err
-	}
-	final := filepath.Join(dir, safeName(name)+".ksong")
-	if _, err := os.Stat(final); err == nil {
-		return final, nil
-	}
-	mime, ok := AudioTypes[strings.ToLower(filepath.Ext(s.Audio))]
-	if !ok {
-		return "", fmt.Errorf("%s is not an audio file", s.Audio)
-	}
-	tmp, err := os.MkdirTemp(dir, ".saving-*") // hidden: scans skip it
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }() // gone already once renamed
-	// Readable like the rest of the music folder, e.g. by the ai-separator CLI's own user.
-	if err := os.Chmod(tmp, 0o755); err != nil { //nolint:gosec // a music folder, not a secret
-		return "", err
-	}
-	m := Manifest{
-		SchemaVersion: 1,
-		ID:            songID(s.Source),
-		Title:         s.Title,
-		Artist:        s.Artist,
-		Album:         s.Album,
-		Genres:        s.Genres,
-		DurationMs:    s.DurationMs,
-		DuetMode:      "solo",
-		Singers:       []Singer{{ID: "A", Label: "Singer A", ColorSlot: 0}},
-		Assets:        map[string]Asset{},
-		Source:        Source{Type: "external_adapter", Reference: s.Source, ImportedAt: time.Now().UTC().Format(time.RFC3339)},
-	}
-	m.Year, m.Decade = yearOf(strconv.Itoa(s.Year))
-	if s.Duet {
-		m.DuetMode = "duet"
-		m.Singers = append(m.Singers, Singer{ID: "B", Label: "Singer B", ColorSlot: 1})
-	}
-	if s.LyricsSource.Provider != "" && s.LyricsSource.ID != "" { // the schema wants both
-		m.Source.Lyrics = &s.LyricsSource
-	}
-	if m.Assets["baseAudio"], err = copyAsset(s.Audio, tmp, "audio"+strings.ToLower(filepath.Ext(s.Audio)), mime); err != nil {
-		return "", err
-	}
-	if s.Video != "" {
-		if m.Assets["video"], err = copyAsset(s.Video, tmp, "video.mp4", "video/mp4"); err != nil {
-			return "", err
-		}
-		m.Capabilities.HasVideo, m.Capabilities.VideoHasBurnedLyrics = true, s.BurnedLyrics
-	}
-	if s.Lyrics != nil {
-		b, err := json.Marshal(s.Lyrics)
-		if err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(filepath.Join(tmp, "lyrics.json"), b, 0o644); err != nil { //nolint:gosec // as above
-			return "", err
-		}
-		// The ai-separator CLI aligns from this copy, so rewriting lyrics.json never loses the source.
-		if s.Lyrics.TimingGranularity == "line" {
-			if err := os.WriteFile(filepath.Join(tmp, LineLyrics), b, 0o644); err != nil { //nolint:gosec // as above
-				return "", err
-			}
-		}
-		sum := sha256.Sum256(b)
-		m.Assets["lyrics"] = Asset{Path: "lyrics.json", MimeType: "application/json", SizeBytes: int64(len(b)), SHA256: hex.EncodeToString(sum[:])}
-		m.Capabilities.HasWordSync = s.Lyrics.TimingGranularity == "word"
-	}
-	if ffmpeg, err := exec.LookPath("ffmpeg"); err == nil {
-		m.LufsGainDb, _ = loudnessGainDb(ctx, ffmpeg, s.Audio) // unmeasured plays unnormalized
-	}
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "manifest.json"), b, 0o644); err != nil { //nolint:gosec // as above
-		return "", err
-	}
-	if err := ctx.Err(); err != nil { // cancelled meanwhile: no bundle, rather than one nothing links
-		return "", err
-	}
-	if err := os.Rename(tmp, final); err != nil {
-		if _, statErr := os.Stat(final); statErr == nil {
-			return final, nil // saved meanwhile by another request
-		}
-		return "", err
-	}
-	return final, nil
-}
-
-// copyAsset copies src into dir as name and describes it as a manifest asset.
-func copyAsset(src, dir, name, mime string) (Asset, error) {
-	in, err := os.Open(src) //nolint:gosec // our own download
-	if err != nil {
-		return Asset{}, err
-	}
-	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // a fixed name in our temporary folder, readable as above
-	if err != nil {
-		return Asset{}, err
-	}
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(out, h), in)
-	if err = errors.Join(err, out.Close()); err != nil {
-		return Asset{}, err
-	}
-	return Asset{Path: name, MimeType: mime, SizeBytes: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
-}
-
-// unsafeName matches what file systems refuse in a name (Windows' list, the strictest).
-var unsafeName = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]+`)
-
-// safeName makes a song name usable as a file name on any system.
-func safeName(name string) string {
-	name = strings.Join(strings.Fields(unsafeName.ReplaceAllString(name, " ")), " ")
-	if len(name) > 120 {
-		name = strings.ToValidUTF8(name[:120], "")
-	}
-	if name = strings.Trim(name, ". "); name == "" {
-		return "Song"
-	}
-	return name
-}
-
 // Trash moves a song's folder bundle into .encore-trash in its folder (hidden, so Scan skips it),
 // as <name>-<unix nanoseconds>.ksong (a replace may trash a bundle of the same name twice in a
 // second), and removes its index row; sql.ErrNoRows for an unknown song.
@@ -388,7 +232,7 @@ func UpdateManifest(ctx context.Context, db *sql.DB, songID string, fields map[s
 	return song.Manifest, err
 }
 
-// ReplaceFile replaces a file of a bundle atomically, so the ai-separator CLI or a scan never reads half
+// ReplaceFile replaces a file of a bundle atomically, so ksong or a scan never reads half
 // of it.
 func ReplaceFile(path string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".writing-*")

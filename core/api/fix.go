@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -30,7 +29,7 @@ type lyricsCandidate struct {
 }
 
 // fixRoutes serves what fixes a song in the app: marking it reviewed, replacing its lyrics, and
-// removing it. Word sync is the ai-separator CLI's (tools/ai-separator).
+// removing it. Word sync is ksong's (tools/ksong).
 func fixRoutes(mux *http.ServeMux, opts Options) {
 	mux.HandleFunc("POST /api/v1/songs/{id}/review", func(w http.ResponseWriter, r *http.Request) {
 		s, ok := bundleSong(w, r, opts)
@@ -135,7 +134,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 			serverError(w, err)
 			return
 		}
-		// The source the ai-separator CLI word-syncs from (library.LineLyrics), and what plays until it has.
+		// The source ksong word-syncs from (library.LineLyrics), and what plays until it has.
 		for _, name := range []string{library.LineLyrics, "lyrics.json"} {
 			if err := library.ReplaceFile(filepath.Join(s.Path, name), b); err != nil {
 				serverError(w, err)
@@ -145,7 +144,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 		sum := sha256.Sum256(b)
 		asset, _ := json.Marshal(library.Asset{Path: "lyrics.json", MimeType: "application/json", SizeBytes: int64(len(b)), SHA256: hex.EncodeToString(sum[:])})
 		recordJSON, _ := json.Marshal(record) // both marshal: plain structs
-		// Only the fields the lyrics change, in the file as it is now: the ai-separator CLI may have
+		// Only the fields the lyrics change, in the file as it is now: ksong may have
 		// written its stems since the index was read.
 		if err := library.EditManifest(s.Path, func(m map[string]json.RawMessage) error {
 			delete(m, "alignment")
@@ -176,13 +175,7 @@ func fixRoutes(mux *http.ServeMux, opts Options) {
 		if !ok {
 			return
 		}
-		if opts.Catalog != nil { // a re-pick's download would bring the song back
-			if err := opts.Catalog.CancelFetches(r.Context(), s.ID); err != nil {
-				serverError(w, err)
-				return
-			}
-		}
-		if err := catalog.RemoveSong(r.Context(), opts.Songs, s.ID); err != nil {
+		if err := library.Trash(r.Context(), opts.Songs, s.ID); err != nil {
 			songError(w, err)
 			return
 		}
@@ -249,7 +242,7 @@ func readOffset(w http.ResponseWriter, r *http.Request) (*int64, bool) {
 	return body.LyricOffsetMs, true
 }
 
-// lineTimed returns lyrics as a line-timed source for word sync (the ai-separator CLI): each
+// lineTimed returns lyrics as a line-timed source for word sync (ksong separate): each
 // line's window and text, renumbered, without tokens. It returns nil for no lyrics, or when a line
 // has no window or breaks lyrics.schema.json.
 func lineTimed(doc *lyrics.Lyrics) *lyrics.Lyrics {

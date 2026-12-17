@@ -20,7 +20,6 @@ const room: Room = {
   settings: {
     fairRotation: true,
     hostPinEnabled: false,
-    allowGuestDownloads: false,
     stageTheme: 'lyrics_first',
   },
 };
@@ -29,7 +28,6 @@ const request = (id: string, title: string, singerName: string): QueueItem => ({
   id,
   guestId: 'g2',
   singerName,
-  sourceType: 'local',
   songId: id === 'q1' ? song.id : `s-${id}`,
   title,
   artist: 'Encore Test Choir',

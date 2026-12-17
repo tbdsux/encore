@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 
-import { desktopPlatform, detectPlatform } from './platform';
+import { desktopPlatform, detectPlatform, webPlatform } from './platform';
 
 test('a page MyGo hosts is the desktop webview', () => {
   expect(detectPlatform({ mygo: {} })).toBe('desktop');
@@ -24,13 +24,19 @@ test('the desktop opens the Stage window through the Go binding', () => {
   }
 });
 
-test('the desktop picks the music folder through the Go binding; cancel is null', async () => {
-  const callWith = mock(() => Promise.resolve(''));
+test('the desktop picks a folder through the Go binding; cancel is null', async () => {
+  const callWith = mock(() => Promise.resolve('/Volumes/Party/Karaoke'));
   Object.assign(globalThis, { mygo: { callWith } });
   try {
-    expect(await desktopPlatform.chooseMusicFolder?.()).toBeNull();
-    expect(callWith).toHaveBeenCalledWith('Library.ChooseFolder', [], undefined);
+    expect(await desktopPlatform.pickFolder?.()).toBe('/Volumes/Party/Karaoke');
+    expect(callWith).toHaveBeenCalledWith('Library.PickFolder', [], undefined);
+    callWith.mockImplementation(() => Promise.resolve(''));
+    expect(await desktopPlatform.pickFolder?.()).toBeNull();
   } finally {
     Reflect.deleteProperty(globalThis, 'mygo');
   }
+});
+
+test('a browser has no native folder dialog: it browses the server’s folders', () => {
+  expect(webPlatform.pickFolder).toBeUndefined();
 });

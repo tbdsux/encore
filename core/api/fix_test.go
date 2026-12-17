@@ -11,11 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/encore-karaoke/encore/core/catalog"
 	"github.com/encore-karaoke/encore/core/index"
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
-	"github.com/encore-karaoke/encore/core/sources"
 )
 
 // send serves one request with a body ("" for none) and headers ("Name: value").
@@ -49,17 +47,7 @@ func TestFixRoutes(t *testing.T) {
 	ctx := t.Context()
 	db := testDB(t)
 	dir := t.TempDir()
-	audio := filepath.Join(t.TempDir(), "upload.m4a")
-	if err := os.WriteFile(audio, []byte("m4a audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	bundle, err := library.SaveBundle(ctx, dir, "Quorple - Zib Zab", library.NewSong{
-		Title: "Zib Zab", Artist: "Quorple", DurationMs: 200000, Source: sources.WatchURL("AAAAAAAAAAA"), Audio: audio,
-		Lyrics: lyrics.ParseLRC("[00:01.00]zib zab\n[00:05.00]quorple", 200000), LyricsSource: library.LyricsSource{Provider: "lrclib", ID: "4242"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	bundle := writeBundle(t, dir, "Quorple - Zib Zab", lyrics.ParseLRC("[00:01.00]zib zab\n[00:05.00]quorple", 200000))
 	id, err := library.IndexBundle(ctx, db, bundle)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +160,7 @@ func TestFixRoutes(t *testing.T) {
 			t.Errorf("manifest = %+v, want the record named, reviewed cleared and the lyrics asset updated", m)
 		}
 
-		// Stems the ai-separator CLI writes while LRCLIB answers stay: only the lyrics fields change.
+		// Stems ksong writes while LRCLIB answers stay: only the lyrics fields change.
 		beforeRecord = func() {
 			_ = library.EditManifest(bundle, func(m map[string]json.RawMessage) error {
 				m["assets"] = json.RawMessage(strings.Replace(string(m["assets"]), "{", `{"instrumental":{"path":"stems/instrumental.opus","mimeType":"audio/ogg","sizeBytes":1,"sha256":"x"},`, 1))
@@ -191,7 +179,7 @@ func TestFixRoutes(t *testing.T) {
 		if rec := send(t, h, http.MethodPut, songPath+"/lyrics", `{"lrc":"[00:02.00]blue kites\n[00:04.00]at noon"}`); rec.Code != http.StatusNoContent {
 			t.Fatalf("PUT an .lrc = %d %s", rec.Code, rec.Body)
 		}
-		if m := readManifest(t, bundle); m.Source.Lyrics != nil || m.Source.Reference != sources.WatchURL("AAAAAAAAAAA") {
+		if m := readManifest(t, bundle); m.Source.Lyrics != nil || m.Source.Reference != watchURL {
 			t.Errorf("source = %+v, want no lyrics record", m.Source)
 		}
 		if rec := get(t, h, songPath+"/lyrics"); !strings.Contains(rec.Body.String(), `"text":"blue kites"`) || !strings.Contains(rec.Body.String(), `"timingGranularity":"line"`) {
@@ -200,30 +188,13 @@ func TestFixRoutes(t *testing.T) {
 	})
 
 	t.Run("offset", func(t *testing.T) {
-		// A nudge reaches the bundle too, so it outlives the index and the ai-separator CLI reads it.
+		// A nudge reaches the bundle too, so it outlives the index and ksong reads it.
 		if rec := send(t, h, http.MethodPatch, songPath+"/offset", `{"lyricOffsetMs":250}`); rec.Code != http.StatusOK || readManifest(t, bundle).LyricOffsetMs != 250 {
 			t.Errorf("PATCH offset = %d %s, want it in the bundle", rec.Code, rec.Body)
 		}
 	})
 
 	t.Run("delete", func(t *testing.T) {
-		ctx := t.Context()
-		c := catalog.New(db, nil, nil, nil)
-		if err := c.Load(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.ExecContext(ctx, `UPDATE catalog SET song_id = ? WHERE id = 'queen-bohemian-rhapsody'`, id); err != nil {
-			t.Fatal(err)
-		}
-		// An upload picked to replace it, still to fetch: its download would bring the song back.
-		if _, err := db.ExecContext(ctx, `UPDATE catalog SET entry = json_set(entry, '$.videoId', 'CCCCCCCCCCC') WHERE id = 'queen-bohemian-rhapsody'`); err != nil {
-			t.Fatal(err)
-		}
-		repick, err := index.AddJob(ctx, db, index.Job{Type: index.JobDownload, CatalogID: "queen-bohemian-rhapsody", Priority: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := New(Options{Songs: db, Lyrics: lyricsClient, Catalog: c})
 		for path, want := range map[string]int{"/api/v1/songs/nope": http.StatusNotFound, "/api/v1/songs/loose": http.StatusConflict} {
 			if rec := send(t, h, http.MethodDelete, path, ""); rec.Code != want {
 				t.Errorf("DELETE %s = %d, want %d", path, rec.Code, want)
@@ -241,20 +212,48 @@ func TestFixRoutes(t *testing.T) {
 		if rec := get(t, h, songPath); rec.Code != http.StatusNotFound {
 			t.Errorf("GET a removed song = %d, want 404", rec.Code)
 		}
-		if statuses := jobStatuses(t, db); statuses[repick.ID] != index.JobCancelled {
-			t.Errorf("the re-pick = %s, want cancelled", statuses[repick.ID])
-		}
-		if found, err := c.Search(ctx, catalog.Query{Q: "bohemian"}); err != nil || len(found) != 1 || found[0].SongID != "" || found[0].Status != catalog.StatusNew {
-			t.Errorf("catalog entry = %+v, %v; want unlinked, to Get again", found, err)
-		}
-		// Search hides a link to a song gone from the index: the column itself is cleared, and the pick dropped.
-		var linked, pick string
-		if err := db.QueryRowContext(ctx, `SELECT song_id, COALESCE(json_extract(entry, '$.videoId'), '') FROM catalog WHERE id = 'queen-bohemian-rhapsody'`).Scan(&linked, &pick); err != nil ||
-			linked != "" || pick != "" {
-			t.Errorf("catalog row: song_id %q, videoId %q, %v; want both cleared", linked, pick, err)
-		}
 		if rec := send(t, h, http.MethodDelete, songPath, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("DELETE again = %d, want 404", rec.Code)
 		}
 	})
+}
+
+// watchURL is the upload writeBundle's songs name as their source, as ksong's do.
+const watchURL = "https://www.youtube.com/watch?v=AAAAAAAAAAA"
+
+// writeBundle writes a folder bundle named name into dir, as ksong get saves a song: its audio,
+// the line-timed lyrics doc in lyrics.json and lyrics.line.json, and LRCLIB record 4242 named as
+// their source. It returns the bundle's path.
+func writeBundle(t *testing.T, dir, name string, doc *lyrics.Lyrics) string {
+	t.Helper()
+	bundle := filepath.Join(dir, name+".ksong")
+	if err := os.MkdirAll(bundle, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	text, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := func(path, mime string, b []byte) library.Asset {
+		if err := os.WriteFile(filepath.Join(bundle, path), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(b)
+		return library.Asset{Path: path, MimeType: mime, SizeBytes: int64(len(b)), SHA256: hex.EncodeToString(sum[:])}
+	}
+	m := library.Manifest{
+		SchemaVersion: 1, ID: "0193f6d2-7c1e-8a4b-9c3d-2e1f0a9b8c7d", Title: "Zib Zab", Artist: "Quorple", DurationMs: 200000,
+		DuetMode: "solo", Singers: []library.Singer{{ID: "A", Label: "Singer A"}},
+		Assets: map[string]library.Asset{"baseAudio": asset("audio.m4a", "audio/mp4", []byte("m4a audio")), "lyrics": asset("lyrics.json", "application/json", text)},
+		Source: library.Source{Type: "external_adapter", Reference: watchURL, Lyrics: &library.LyricsSource{Provider: "lrclib", ID: "4242"}},
+	}
+	asset(library.LineLyrics, "application/json", text)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundle, "manifest.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return bundle
 }
