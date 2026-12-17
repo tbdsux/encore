@@ -1,15 +1,15 @@
 ---
 title: Word sync
-description: How ai-separator times each word of LRCLIB's line-timed lyrics against the vocal stems, and how well it does.
+description: How ksong separate times each word of LRCLIB's line-timed lyrics against the vocal stems, and how well it does.
 sidebar:
-  order: 4
+  order: 6
 ---
 
-LRCLIB times lines, not words, so the player sweeps each line evenly and drifts from fast and slow words. After the stems, [`align.py`](https://github.com/tbdsux/encore/blob/main/tools/ai-separator/src/ai_separator/align.py) aligns the bundle's known lyrics to the isolated vocals: the lead and backing stems summed, since group choruses and the echoes LRCLIB writes in parentheses are in the backing stem. It is forced alignment of the words it already has, not transcription.
+LRCLIB times lines, not words, so the player sweeps each line evenly and drifts from fast and slow words. After the stems, [`align.py`](https://github.com/tbdsux/encore/blob/main/tools/ksong/src/ksong/align.py) aligns the bundle's known lyrics to the isolated vocals: the lead and backing stems summed, since group choruses and the echoes LRCLIB writes in parentheses are in the backing stem. It is forced alignment of the words it already has, not transcription.
 
 ## Steps
 
-1. **Input:** `lyrics.line.json` beside `lyrics.json` (`timingGranularity: line`): the source line timing, which every run aligns from, so a re-sync starts from LRCLIB's stamps (or the user's own lyrics), not from the last run's words. Encore writes it with the lyrics; a bundle without one gets it on its first run, a copy of `lyrics.json` when that is line-timed. Word-timed lyrics with no source (LRCLIB's own word timing) stay as they are, except with `--resync`, which first takes their line stamps and text as the source. Plain lyrics have no stamps to anchor on and are left alone.
+1. **Input:** `lyrics.line.json` beside `lyrics.json` (`timingGranularity: line`): the source line timing, which every run aligns from, so a re-sync starts from LRCLIB's stamps (or the user's own lyrics), not from the last run's words. [`ksong get`](/ksong/get/) and Encore's lyric fixes write it with line-timed lyrics; a bundle without one gets it on its first run, a copy of `lyrics.json` when that is line-timed. Word-timed lyrics with no source (LRCLIB's own word timing) stay as they are, except with `--resync`, which first takes their line stamps and text as the source. Plain lyrics have no stamps to anchor on and are left alone.
 2. **Nudge:** every source stamp first moves by `lyricOffsetMs`, so the user's nudge becomes part of the timing. Once the aligned lyrics are in place, the run takes the nudge off `lyricOffsetMs` and moves the stamps in `lyrics.line.json` by the same amount, so the next run starts from the nudged stamps.
 3. **Whole-record offset:** LRCLIB records are often timed to another master of the song, so every stamp is off by the same few seconds. Each line is first aligned in a wide window (4 s around its stamps); when at least 3 lines align steadily and the median distance of their offsets from their median is at most 500 ms (so up to half may disagree), every stamp moves by that median, the lines that will not align too.
 4. **One line at a time:** each line is then aligned in its own window, from 1 s before its stamp to 1 s after the next line's, so one bad line cannot derail the rest. CTC star tokens at both ends absorb the neighbouring lines' singing inside the margins.
@@ -32,7 +32,7 @@ The manifest gets the file as `assets.lyrics`, `capabilities.hasWordSync` and `a
 | `aligned` | The lines it kept                                                                                                  |
 | `shiftMs` | How far every stamp moved before the lines were aligned: the nudge plus the whole-record offset; positive is later |
 
-The Catalog flags a song for review when fewer than 80% were kept. When no line aligns, it gets none of the three. Lyrics already word-timed (LRCLIB's own, or by an earlier run stopped before it wrote the manifest) are recorded as `assets.lyrics` with `hasWordSync`, without `alignment`.
+Encore shows a song as **Needs review** when fewer than 80% were kept. When no line aligns, it gets none of the three. Lyrics already word-timed (LRCLIB's own, or by an earlier run stopped before it wrote the manifest) are recorded as `assets.lyrics` with `hasWordSync`, without `alignment`.
 
 ## Scripts
 
@@ -40,7 +40,7 @@ uroman romanizes the text, so any script aligns. Han, kana and Hangul align per 
 
 ## How well it does
 
-Measured with the full Catalog path (LRCLIB lyrics, the matched upload, both separation passes, alignment) on an Apple M5 Pro, as lines aligned out of lines tried, first on the lead stem alone with stamps taken as written, then with every step above:
+Measured with the full path (`ksong get`: LRCLIB lyrics and the matched upload; then `ksong separate`: both separation passes and alignment) on an Apple M5 Pro, as lines aligned out of lines tried, first on the lead stem alone with stamps taken as written, then with every step above:
 
 | Song                                                      | Lead stem, stamps as written |     Now |
 | :-------------------------------------------------------- | ---------------------------: | ------: |

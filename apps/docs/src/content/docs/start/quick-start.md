@@ -13,8 +13,8 @@ Versions are pinned in [`mise.toml`](https://github.com/tbdsux/encore/blob/main/
 
 - Bun 1.4 and Node.js 24 (JS/TS tooling)
 - Go 1.27 and [golangci-lint](https://golangci-lint.run) 2 (core, server, desktop)
-- uv 0.13 and Python 3.14 (the ai-separator CLI only; `uv sync` installs that Python if missing)
-- Optional, for the Go server and the desktop app: [ffmpeg](https://ffmpeg.org) (its `ffprobe` reads your music folder) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (online search, playback and the Catalog), both on `PATH` or in Homebrew's folders (`brew install ffmpeg yt-dlp`), and the ai-separator CLI for [stems and word sync](/ai-separator/)
+- uv 0.13 and Python 3.14 (the ksong toolkit only; `uv sync` installs that Python if missing)
+- Optional, for the Go server and the desktop app: [ffmpeg](https://ffmpeg.org) (its `ffprobe` reads your music folders), on `PATH` or in Homebrew's folders (`brew install ffmpeg`), and the [ksong toolkit](/ksong/) to get songs and add stems and word sync
 - Xcode 27 with Swift 6.4 (Apple apps only), Android Studio (Android apps only, from Phase 3)
 
 ## Install
@@ -31,7 +31,7 @@ Installs dependencies and the git hooks.
 ENCORE_LIBRARY_DIR=~/Music bun run dev
 ```
 
-Starts the web app at http://localhost:3000 and the Go server on http://localhost:8080 with your music folder. The routes are:
+Starts the web app at http://localhost:3000 and the Go server on http://localhost:8080 with your music folder; add more in the app's [Music folders](/guides/library/#music-folders). The routes are:
 
 | Route     | Screen                                           |
 | :-------- | :----------------------------------------------- |
@@ -40,6 +40,6 @@ Starts the web app at http://localhost:3000 and the Go server on http://localhos
 | `/remote` | [Guest remote](/guides/party-room/), for phones  |
 | `/design` | Component and token showcase                     |
 
-With no server running, the web app shows a demo library without audio. With one, the Controller plays real songs: pick one from the library (or from the Online tab when the server has yt-dlp) and it starts; songs added after that wait in the queue. Key and tempo change independently.
+With no server running, the web app shows a demo library without audio. With one, the Controller plays real songs: pick one from the library and it starts; songs added after that wait in the queue. Key and tempo change independently.
 
-To run Encore for real rather than for development, build the [server](/start/server/) or the [desktop app](/start/desktop/).
+To run Encore for real rather than for development, build the [server](/start/server/) or the [desktop app](/start/desktop/). Encore plays what is in its music folders; to get songs into one, use the [ksong toolkit](/ksong/get/).

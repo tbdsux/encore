@@ -17,9 +17,9 @@ bun install
 | :------------------------------------------------------------------ | :---------------------------- | :----------------------------------------------------- |
 | [Bun](https://bun.sh) and Node.js                                   | Bun 1.4.4, Node 24            | Everything at the root: install, hooks, JS/TS          |
 | [Go](https://go.dev) and [golangci-lint](https://golangci-lint.run) | Go 1.27.3, golangci-lint 2.15 | `core`, `apps/server`, `apps/desktop`; `bun run check` |
-| [uv](https://docs.astral.sh/uv/) (installs Python 3.14 itself)      | uv 0.13.12                    | `tools/ai-separator`                                   |
+| [uv](https://docs.astral.sh/uv/) (installs Python 3.14 itself)      | uv 0.13.12                    | `tools/ksong`                                          |
 | Xcode                                                               | 27.2 (Swift 6.4)              | `apps/apple`                                           |
-| Docker                                                              | any recent                    | Building the server and ai-separator images            |
+| Docker                                                              | any recent                    | Building the server and ksong images                   |
 
 Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, the `go` line in `go.work` equal to `go` there, and the `oven/bun`, `golang` and `python` base image tags in the Dockerfiles equal to their `mise.toml` versions. CI reads Bun, Go and uv versions from `package.json`, `go.work` and `mise.toml`, and `lint.yml` fails when these pins differ. The same goes for the golangci-lint `version:` in `go.yml` and `desktop.yml`, which must match the major.minor of `golangci-lint` in `mise.toml`. The Xcode version is set in `apple.yml`.
 
@@ -38,7 +38,7 @@ Keep `packageManager` in `package.json` equal to `bun` in `mise.toml`, the `go` 
 | `apps/desktop/`       | Go (MyGo) + Bun       | `desktop.yml`                |
 | `apps/apple/`         | Swift                 | `apple.yml`                  |
 | `apps/android/`       | Kotlin (planned)      | none yet                     |
-| `tools/ai-separator/` | Python (uv) + Docker  | `ai-separator.yml`           |
+| `tools/ksong/`        | Python (uv) + Docker  | `ksong.yml`                  |
 
 ### One-way dependencies
 
@@ -49,7 +49,7 @@ Dependencies flow one way (plan §11.2). Never add an import against the arrows:
 - `core/` builds on `packages/protocol` only (its contracts and fixtures).
 - `apps/server` and `apps/desktop` wire `core/` and embed the `apps/web` build. Nothing imports from an app.
 - `apps/apple` and `apps/android` use only `packages/protocol` (and `packages/tokens` for native UI). They reach the core over HTTP and WebSocket, never by importing its code, so each could later move to its own repository.
-- `tools/ai-separator` shares only the `.ksong` format (`packages/protocol/schemas`) with the rest: it reads and writes bundles on disk and never talks to Encore, so it too could move to its own repository.
+- `tools/ksong` shares only the `.ksong` format (`packages/protocol/schemas`) with the rest: it gets songs and writes bundles on disk and never talks to Encore, which picks them up from its music folders, so it too could move to its own repository.
 
 If a lower layer needs something from a higher one, move the shared piece down (usually into `protocol` or `tokens`) instead.
 
@@ -90,7 +90,7 @@ swift test
 swift format lint -r --strict Package.swift Sources Tests
 ```
 
-### Python (`tools/ai-separator`)
+### Python (`tools/ksong`)
 
 ```bash
 uv sync                    # add `--extra separator` for the ML stack (torch) to run it on real songs
@@ -99,13 +99,13 @@ uv run ruff format --check
 uv run pytest
 ```
 
-After `uv add`, run `bun x oxfmt tools/ai-separator/pyproject.toml`: oxfmt owns TOML formatting.
+After `uv add`, run `bun x oxfmt tools/ksong/pyproject.toml`: oxfmt owns TOML formatting.
 
 ### Docker
 
 ```bash
 docker build -f apps/server/Dockerfile -t encore-server .
-docker build -t encore-ai-separator tools/ai-separator
+docker build -t encore-ksong tools/ksong
 ```
 
 ## Generated files
@@ -158,7 +158,7 @@ Pick an id that is not `mine` and does not start with `pack-`: those are the pac
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <summary>`, e.g. `feat(web): add queue drag and drop`. The `commit-msg` hook runs commitlint, and the `pre-commit` hook formats and lints staged files.
 
 - **Types**: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style`, `revert`.
-- **Scopes**: `web`, `docs` (the docs site), `ui`, `tokens`, `protocol`, `audio-web`, `core`, `server`, `desktop`, `apple`, `android`, `ai-separator`, `go` (Go workspace-wide), `tooling` (root tooling), `ci`, `deps`. Another scope only warns, so a new area can use its own; add it to `commitlint.rules.scope-enum` in `package.json` once it sticks.
+- **Scopes**: `web`, `docs` (the docs site), `ui`, `tokens`, `protocol`, `audio-web`, `core`, `server`, `desktop`, `apple`, `android`, `ksong`, `go` (Go workspace-wide), `tooling` (root tooling), `ci`, `deps`. Another scope only warns, so a new area can use its own; add it to `commitlint.rules.scope-enum` in `package.json` once it sticks.
 - Header and body lines stay within 100 characters.
 - One concern per commit: split unrelated changes into separate commits, even within one PR.
 
@@ -181,7 +181,7 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 | `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore`  | Server Docker image, which embeds the web build (Linux)                                                                     |
 | `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`            | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
 | `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
-| `ai-separator.yml` | `tools/ai-separator/**`, `packages/protocol/**`, `mise.toml`                                                                  | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
+| `ksong.yml`        | `tools/ksong/**`, `packages/protocol/**`, `mise.toml`                                                                         | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
 | `commits.yml`      | every PR                                                                                                                      | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 
 Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml` and `lint.yml`.
@@ -194,20 +194,20 @@ When you add or change a workflow: pin each action to a full commit SHA with its
 
 Each deployable artifact is versioned and tagged on its own (plan §11.3), with [SemVer](https://semver.org) tags on `main`:
 
-| Tag                   | Artifact                                   |
-| :-------------------- | :----------------------------------------- |
-| `server/vX.Y.Z`       | Self-hosted server binary and Docker image |
-| `desktop/vX.Y.Z`      | MyGo desktop app                           |
-| `ios/vX.Y.Z`          | iOS/iPadOS app                             |
-| `tvos/vX.Y.Z`         | tvOS app                                   |
-| `android/vX.Y.Z`      | Android, Android TV and Fire TV apps       |
-| `ai-separator/vX.Y.Z` | ai-separator CLI and its Docker image      |
+| Tag              | Artifact                                   |
+| :--------------- | :----------------------------------------- |
+| `server/vX.Y.Z`  | Self-hosted server binary and Docker image |
+| `desktop/vX.Y.Z` | MyGo desktop app                           |
+| `ios/vX.Y.Z`     | iOS/iPadOS app                             |
+| `tvos/vX.Y.Z`    | tvOS app                                   |
+| `android/vX.Y.Z` | Android, Android TV and Fire TV apps       |
+| `ksong/vX.Y.Z`   | ksong toolkit and its Docker image         |
 
 All of them share one protocol version (`PROTOCOL_VERSION` in `packages/protocol/src/index.ts`), which the server reports at `/api/v1/system/info` so clients can check compatibility. Release workflows arrive with each artifact's first release; until then nothing is tagged.
 
 ## Model weights and media
 
-Never commit ML model weights or large audio and video. Models download at runtime into `ENCORE_MODELS_DIR` (see [tools/ai-separator/README.md](tools/ai-separator/README.md)), and `.gitignore` already drops weight formats (`*.pt`, `*.ckpt`, `*.safetensors`, `*.onnx`, ...) and media (`*.mp3`, `*.wav`, `*.mp4`, `*.ksong`, ...). Small test fixtures are the one exception: keep them tiny and under a `testdata/` or `fixtures/` directory. Do not `git add -f` around these rules.
+Never commit ML model weights or large audio and video. Models download at runtime into `ENCORE_MODELS_DIR` (see [tools/ksong/README.md](tools/ksong/README.md)), and `.gitignore` already drops weight formats (`*.pt`, `*.ckpt`, `*.safetensors`, `*.onnx`, ...) and media (`*.mp3`, `*.wav`, `*.mp4`, `*.ksong`, ...). Small test fixtures are the one exception: keep them tiny and under a `testdata/` or `fixtures/` directory. Do not `git add -f` around these rules.
 
 ## License
 

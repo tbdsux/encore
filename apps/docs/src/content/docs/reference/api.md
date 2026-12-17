@@ -25,9 +25,7 @@ Both reuse the [`.ksong` schemas](/reference/ksong/), so API responses and bundl
 
 ## Endpoints in the guides
 
-| Area       | Endpoints                                                                                                       |
-| :--------- | :-------------------------------------------------------------------------------------------------------------- |
-| Party room | `POST /api/v1/rooms` ([the party room](/guides/party-room/))                                                    |
-| Jobs       | `GET /api/v1/jobs`, cancel and retry ([the job queue](/guides/catalog/#the-job-queue))                          |
-| Catalog    | `GET /api/v1/catalog/more`, `POST /api/v1/catalog/entries` ([More songs](/guides/catalog/#any-song-more-songs)) |
-| Packs      | `/api/v1/catalog/packs/…` ([your own packs](/guides/packs/#api))                                                |
+| Area          | Endpoints                                                                                                                                                             |
+| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Party room    | `POST /api/v1/rooms` ([the party room](/guides/party-room/))                                                                                                          |
+| Music folders | `GET` and `POST /api/v1/library/folders`, `DELETE /api/v1/library/folders/{id}`, `GET /api/v1/library/browse?path=` ([music folders](/guides/library/#music-folders)) |

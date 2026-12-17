@@ -1,11 +1,25 @@
 ---
 title: Your library
-description: The songs, lyrics and videos Encore plays from your music folder, scoring, and online tracks.
+description: The music folders Encore plays from, external drives included, the songs, lyrics and videos in them, and scoring.
 sidebar:
   order: 1
 ---
 
-Encore plays what is in your music folder (`-library-dir` on the [server](/start/server/), the folder button in the [desktop app](/start/desktop/)), and keeps scanning it.
+Encore plays what is in your music folders, and keeps scanning them. It downloads nothing itself: the [ksong toolkit](/ksong/) gets songs into a music folder, and Encore picks them up.
+
+## Music folders
+
+The Library's folder button opens **Music folders**: every folder Encore scans, how many songs each holds, and whether it is connected.
+
+- **Add folder** picks a folder with the system's dialog in the [desktop app](/start/desktop/). In a browser it opens a browser of the folders on the computer Encore runs on (the server's, not the phone's or laptop's you are holding): your home folder, each drive, and the whole computer to start from. The folder is scanned at once.
+- A folder inside another one of the list, or holding one, is refused, so no song is listed twice. So is a whole disk (`/`, `C:\`): pick the folder your music is in.
+- **Remove** takes a folder's songs out of the library. Its files stay as they are.
+- **Set at startup:** folders given to the [server](/start/server/) with `-library-dir` or `ENCORE_LIBRARY_DIR` show first and can't be removed in the app, since they would come back at the next start.
+- With the [Host PIN](/guides/party-room/#host-pin) on, only the host adds, removes or browses folders.
+
+### External drives
+
+A folder on a drive that is unplugged shows **Drive not connected**. Its songs stay in the library, dimmed with the same label, and can't be played or queued; guests see them that way too. Plug the drive back in and they play again within 10 seconds, with nothing scanned from scratch, as long as the drive mounts at the same path (the same drive name on macOS, the same mount point on Linux, the same letter on Windows).
 
 ## Songs
 
@@ -16,7 +30,7 @@ Encore plays what is in your music folder (`-library-dir` on the [server](/start
 
 `ffmpeg` also measures each song's loudness so all play at -14 LUFS, and genre and date tags feed the Library's filter pills.
 
-The folder is rescanned every 10 seconds, skipping unchanged files, so songs added, changed or removed show up on their own; a folder that turns up empty (an unmounted drive) keeps its songs.
+Every folder is rescanned every 10 seconds, skipping unchanged files, so songs added, changed or removed show up on their own; a folder that turns up empty (an unplugged drive) keeps its songs.
 
 ## Lyrics
 
@@ -39,10 +53,3 @@ An UltraStar song's notes score your singing. Turn on **Score my singing** in th
 :::note
 The mic, like key and tempo, needs a secure connection: see [LAN playback and HTTPS](/guides/lan-https/).
 :::
-
-## Online
-
-With `yt-dlp` on `PATH`, the Online tab searches YouTube for karaoke videos, or for original songs to play with LRCLIB lyrics.
-
-- A picked track is fetched once into `<data-dir>/online/` (a few seconds; a karaoke video's picture, at most 720p, follows a little later and plays muted beside the audio). Searches are reused for 10 minutes.
-- **Save offline** copies the playing track into the music folder as a `.ksong` bundle (audio, the karaoke video if any, LRCLIB lyrics matched to its length), the layout the [ai-separator CLI](/ai-separator/) reads. A track already in the library says "Already in your library" and makes no second folder.

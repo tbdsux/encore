@@ -1,8 +1,8 @@
 ---
 title: Models
-description: The separation and alignment models ai-separator downloads, their licences, devices and run times.
+description: The separation and alignment models ksong separate downloads, their licences, devices and run times.
 sidebar:
-  order: 5
+  order: 7
 ---
 
 Every model downloads on first use into `ENCORE_MODELS_DIR` (default `~/.cache/encore/models`; `/models` in the Docker image, a volume). Later runs work offline. Weights are never committed (the root `.gitignore` drops `*.ckpt`, `*.pth`, `*.pt`, `*.safetensors`, `*.onnx` and friends) and never baked into the image, so its build downloads no model.
@@ -36,7 +36,7 @@ The alignment weights are **CC-BY-NC 4.0** (Meta's MMS terms, as torchaudio's do
 
 ## Devices and run time
 
-The CLI uses CUDA when PyTorch sees an NVIDIA GPU, Apple Silicon (MPS) on a Mac, and the CPU otherwise. Separation runs in float16 on the GPUs (twice as fast, same audio); alignment runs on the same device in float32.
+`ksong separate` uses CUDA when PyTorch sees an NVIDIA GPU, Apple Silicon (MPS) on a Mac, and the CPU otherwise. Separation runs in float16 on the GPUs (twice as fast, same audio); alignment runs on the same device in float32.
 
 | Where                         | Run time                                                                                                     |
 | :---------------------------- | :----------------------------------------------------------------------------------------------------------- |

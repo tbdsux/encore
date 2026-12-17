@@ -1,16 +1,16 @@
 ---
-title: What it writes
-description: The stems, lyrics and manifest fields ai-separator writes into each bundle, and how it keeps them safe.
+title: What separate writes
+description: The stems, lyrics and manifest fields ksong separate writes into each bundle, and how it keeps them safe.
 sidebar:
-  order: 3
+  order: 5
 ---
 
-Into each bundle, each file through a temporary file in the bundle that then replaces it, so a failed run never leaves half a file:
+`ksong separate` writes into each bundle in place (what `ksong get` saves is in [getting songs](/ksong/get/#what-it-saves)). Into each bundle, each file through a temporary file in the bundle that then replaces it, so a failed run never leaves half a file:
 
 | File                                                               | When                                                                       |
 | :----------------------------------------------------------------- | :------------------------------------------------------------------------- |
 | `stems/instrumental.opus`, `stems/backing.opus`, `stems/lead.opus` | Always, unless intact stems are reused ([stems](#stems))                   |
-| `lyrics.json` (`assets.lyrics`), word-timed                        | When its words aligned ([word sync](/ai-separator/word-sync/))             |
+| `lyrics.json` (`assets.lyrics`), word-timed                        | When its words aligned ([word sync](/ksong/word-sync/))                    |
 | `lyrics.line.json`                                                 | When the bundle has none yet: the source line timing every run aligns from |
 | `manifest.json`                                                    | Always ([below](#the-manifest))                                            |
 

@@ -18,14 +18,21 @@ Builds the web app, copies `apps/web/dist/client` into `apps/server/web` and com
 
 ## Flags
 
-| Flag                     | Environment                          | Default  | What it sets                                                 |
-| :----------------------- | :----------------------------------- | :------- | :----------------------------------------------------------- |
-| `-addr`                  | `ENCORE_ADDR`                        | `:8080`  | The address to listen on                                     |
-| `-data-dir`              | `ENCORE_DATA_DIR`                    | `./data` | Where the SQLite library index and fetched online audio live |
-| `-library-dir`           | `ENCORE_LIBRARY_DIR`                 |          | The music folder, which it keeps scanning                    |
-| `-tls-cert` / `-tls-key` | `ENCORE_TLS_CERT` / `ENCORE_TLS_KEY` |          | Together, serve HTTPS ([LAN playback](/guides/lan-https/))   |
+| Flag                     | Environment                          | Default  | What it sets                                                                                  |
+| :----------------------- | :----------------------------------- | :------- | :-------------------------------------------------------------------------------------------- |
+| `-addr`                  | `ENCORE_ADDR`                        | `:8080`  | The address to listen on                                                                      |
+| `-data-dir`              | `ENCORE_DATA_DIR`                    | `./data` | Where the SQLite library index and the audio of video songs live                              |
+| `-library-dir`           | `ENCORE_LIBRARY_DIR`                 |          | A music folder to scan; repeat the flag, or list paths like `PATH` does, for several (pinned) |
+| `-tls-cert` / `-tls-key` | `ENCORE_TLS_CERT` / `ENCORE_TLS_KEY` |          | Together, serve HTTPS ([LAN playback](/guides/lan-https/))                                    |
 
-It adds Homebrew's folders and `~/.local/bin` to its `PATH`, so a server started by launchd or systemd still finds `ffmpeg` and `yt-dlp`.
+```bash
+./apps/server/bin/encore-server -library-dir ~/Music -library-dir /Volumes/Karaoke
+ENCORE_LIBRARY_DIR=~/Music:/Volumes/Karaoke ./apps/server/bin/encore-server
+```
+
+Folders given this way show first in the app's [Music folders](/guides/library/#music-folders), marked **Set at startup**, and can't be removed there, since they would come back at the next start. Folders added in the app are kept in the library index. Without any, the server starts with an empty library and logs how to add one.
+
+It adds Homebrew's folders to its `PATH`, so a server started by launchd or systemd still finds `ffmpeg`. It downloads nothing: the [ksong toolkit](/ksong/) gets songs into a music folder.
 
 `bun run --cwd apps/server dev` runs it with `go run` for development; without a copied web build it serves the API only, and the web dev server provides the UI.
 
@@ -39,5 +46,5 @@ docker run -p 8080:8080 -v encore-data:/data encore-server
 The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports.
 
 :::caution
-The image has no ffmpeg or yt-dlp yet, so it cannot scan a music folder or search online.
+The image has no ffmpeg yet, so it cannot scan a music folder.
 :::

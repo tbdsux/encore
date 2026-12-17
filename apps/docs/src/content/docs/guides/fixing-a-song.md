@@ -1,34 +1,35 @@
 ---
 title: Fixing a song
-description: Review word sync, pick other lyrics, fix timing and swap a wrong recording.
+description: Review word sync, pick other lyrics, fix timing, swap a wrong recording and remove a song.
 sidebar:
   order: 5
 ---
 
-Each bad result has a button in the app; none needs a folder deleted or the song downloaded again. They change `.ksong` folder bundles only.
+Lyrics and timing have a button in the app, and a wrong recording a [ksong](/ksong/) command; none needs a folder deleted or the song downloaded again. They change `.ksong` folder bundles only.
 
 ## Review
 
-A **Needs review** row says why ("53 of 68 lines word-synced; lyrics moved −1.4 s", or "Word sync failed: …") under the song, and its **Needs review** badge opens the Review sheet; **Fix lyrics…** in Now Playing opens it too.
+A song that needs a look has a **Needs review** badge in the Library, which says why ("53 of 68 lines word-synced; lyrics moved −1.4 s", or "Word sync failed: …") and opens the Review sheet; **Fix lyrics…** in Now Playing opens it too.
 
-- **Looks good** marks the song reviewed, so it counts as ready (`reviewed` in its manifest; new lyrics clear it).
+- **Looks good** marks the song reviewed, and the badge goes (`reviewed` in its manifest; new lyrics clear it).
 - **Try other lyrics** lists the song's other LRCLIB records within 2 seconds of its length.
 - **Use my .lrc** takes an `.lrc` file with `[mm:ss.xx]` stamps.
 
-Either of the last two replaces the lyrics with line-timed ones at once, and [`ai-separator --resync`](/ai-separator/usage/#--resync) on the song's folder times their words. When the CLI finds the lyrics changed while it ran, it keeps the new ones and says to run `--resync` again.
+Either of the last two replaces the lyrics with line-timed ones at once, and [`ksong separate --resync`](/ksong/usage/#--resync) on the song's folder times their words. When ksong finds the lyrics changed while it ran, it keeps the new ones and says to run `--resync` again.
 
 ## Timing
 
-- **Nudge:** a nudge in the lyric timing controls is kept in the bundle's manifest too, so it survives a lost index. `ai-separator --resync` aligns the words again from the nudged lines; the nudge then reads 0, as it is part of the timing.
+- **Nudge:** a nudge in the lyric timing controls is kept in the bundle's manifest too, so it survives a lost index. `ksong separate --resync` aligns the words again from the nudged lines; the nudge then reads 0, as it is part of the timing.
 - **Audio delay**, under the timing controls, is set once per device (browser storage) for speakers that play late, such as Bluetooth or AirPlay: every song's lyrics and video wait that long.
 
-## Wrong recording, or gone
+## Wrong recording
 
-A catalog row with a song, or one whose fetch found no upload or broke, has a **More** menu:
+`ksong uploads "Artist - Title"` lists the other uploads ranked for a song, and `ksong get` with `--replace` saves the one you pick in place of the old bundle, keeping its id, so the library keeps its place and nudge; it has no stems until `ksong separate` runs on it again. See [replace a song](/ksong/get/#replace-a-song).
 
-- **Choose another upload…** lists the other ranked uploads, and **Paste a YouTube link…** takes any upload's link; either downloads it and saves a new bundle in place of the old, without stems until `ai-separator` runs on it again.
-- **Remove from library** (for a song) cancels its pending downloads (a new upload picked for it, say) and moves its bundle into `.encore-trash` in its folder (which the scan skips; move it back to restore it), and the entry shows **Get** again.
+## Remove a song
+
+**Remove from library** moves a song's bundle into `.encore-trash` in its music folder, which the scan skips; move it back to restore it. To take a whole folder out of the library, remove it in [Music folders](/guides/library/#music-folders): its files stay as they are.
 
 ## `lyrics.line.json`
 
-Every bundle keeps the line-timed lyrics its words were aligned from beside `lyrics.json`, so `ai-separator --resync` starts again from them, not from the last alignment; a nudge it made part of the timing moves them too. A bundle word-synced before it existed gets it from the lines of its current lyrics at its first re-sync, or from the record when it takes other lyrics.
+Every bundle keeps the line-timed lyrics its words were aligned from beside `lyrics.json`, so `ksong separate --resync` starts again from them, not from the last alignment; a nudge it made part of the timing moves them too. A bundle word-synced before it existed gets it from the lines of its current lyrics at its first re-sync, or from the record when it takes other lyrics.

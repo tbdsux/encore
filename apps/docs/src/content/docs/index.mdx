@@ -4,7 +4,7 @@ description: Self-hosted, open-source karaoke for the last song of a good night.
 template: splash
 hero:
   title: Encore
-  tagline: Self-hosted, open-source karaoke. Your music folder, a party queue, lyrics on the big screen and a remote on every guest's phone, all playing the open <code>.ksong</code> song format.
+  tagline: Self-hosted, open-source karaoke. Your music folders, a party queue, lyrics on the big screen and a remote on every guest's phone, all playing the open <code>.ksong</code> song format.
   image:
     dark: ../../assets/logo-dark.svg
     light: ../../assets/logo-light.svg
@@ -22,19 +22,19 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 <CardGrid>
   <Card title="Your library" icon="open-book">
-    Point Encore at a music folder: MP3, FLAC, MP3+CDG, videos and `.ksong` bundles play with their
-    lyrics, rescanned as you add songs.
+    Add your music folders, external drives too: MP3, FLAC, MP3+CDG, videos and `.ksong` bundles
+    play with their lyrics, rescanned as you add songs.
   </Card>
-  <Card title="The Catalog" icon="star">
-    Get well-known songs, or whole packs, as the original recording with lyrics timed to it, saved
-    into your music folder.
+  <Card title="Getting songs" icon="star">
+    The ksong toolkit gets well-known songs, or whole packs, as the original recording with lyrics
+    timed to it, saved into your music folder.
   </Card>
   <Card title="The party room" icon="rocket">
     A Stage display for the TV, a QR code for guests, and singers taking turns in one shared queue.
   </Card>
   <Card title="Stems and word sync" icon="seti:audio">
-    The ai-separator CLI splits songs into stems and times every word, so the mixer gets its sliders
-    and lyrics sweep word by word.
+    ksong also splits songs into stems and times every word, so the mixer gets its sliders and
+    lyrics sweep word by word.
   </Card>
 </CardGrid>
 
@@ -52,9 +52,9 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
     href="/guides/party-room/"
   />
   <LinkCard
-    title="ai-separator"
-    description="Stems and word-synced lyrics for your bundles."
-    href="/ai-separator/"
+    title="The ksong toolkit"
+    description="Get songs, then add stems and word-synced lyrics."
+    href="/ksong/"
   />
   <LinkCard
     title="The .ksong format"

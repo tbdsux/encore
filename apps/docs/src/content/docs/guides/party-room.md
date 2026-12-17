@@ -13,7 +13,7 @@ Opening the Controller starts the party room (`POST /api/v1/rooms`), or rejoins 
 
 ## Guests
 
-Guests scan the code (or open **Guest remote**'s address), pick a name and an avatar, search the library and queue songs; no account. They can remove their own requests, and the host any. A phone that wakes from its lock screen reconnects by itself.
+Guests scan the code (or open **Guest remote**'s address), pick a name and an avatar, search the library and queue songs; no account. Songs on an unplugged drive show dimmed and can't be queued. They can remove their own requests, and the host any. A phone that wakes from its lock screen reconnects by itself.
 
 The QR code names this computer's address on the LAN, with the port the Controller was opened on. The desktop app serves phones on port 8080 of every interface (another free port when that one is taken).
 
@@ -32,7 +32,7 @@ Off by default: with it off, every device on the LAN may host and change the lib
 With it on, only a host:
 
 - skips songs, removes or moves other people's requests, and changes the party's settings;
-- changes the library or the server: deleting songs, Save Offline (unless the room allows guest downloads), catalog fetches and pack edits, cancelling or retrying jobs, lyric fixes and timing.
+- changes the library or the server: deleting songs, adding, removing or browsing [music folders](/guides/library/#music-folders), lyric fixes and timing.
 
 A guest hosts from the Remote with **Host? Enter PIN**. Entering the PIN gets a host token that lasts a day, renews itself while the screen is in use, and outlives a restart, so the host doesn't type the PIN again. Five wrong PINs within a minute lock that address out for five minutes. The server keeps the PIN, hashed, and the key that signs host tokens in its library index.
 

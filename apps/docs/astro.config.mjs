@@ -23,7 +23,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Start here', items: [{ autogenerate: { directory: 'start' } }] },
         { label: 'Guides', items: [{ autogenerate: { directory: 'guides' } }] },
-        { label: 'ai-separator CLI', items: [{ autogenerate: { directory: 'ai-separator' } }] },
+        { label: 'ksong toolkit', items: [{ autogenerate: { directory: 'ksong' } }] },
         { label: 'Reference', items: [{ autogenerate: { directory: 'reference' } }] },
         { label: 'Contributing', items: [{ autogenerate: { directory: 'contributing' } }] },
       ],

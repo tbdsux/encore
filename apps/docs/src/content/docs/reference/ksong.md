@@ -16,7 +16,7 @@ Paper Lanterns.ksong/
 └── art/cover.jpg
 ```
 
-Encore's [Catalog](/guides/catalog/) and **Save offline** write folder bundles; the [ai-separator CLI](/ai-separator/output/) adds stems and word timing to them in place.
+The [ksong toolkit](/ksong/) writes them: [`ksong get`](/ksong/get/) saves folder bundles, and [`ksong separate`](/ksong/output/) adds stems and word timing to them in place. Encore reads them from its music folders and writes only a song's lyric fixes and timing into them.
 
 ## Schemas
 
@@ -45,7 +45,7 @@ Required fields:
 | `capabilities`  | What the bundle can do: stems, word sync, pitch map, video, burned-in lyrics      |
 | `assets`        | Every file in the bundle, keyed by role, with path, MIME type, size and SHA-256   |
 
-Optional fields include `album`, `year`, `decade`, `genres`, `languages`, `romanizedAliases` (for search), `bpm`, `originalKey`, `lufsGainDb` (loudness offset to -14 LUFS), `source` (where the song came from, e.g. its LRCLIB record), `reviewed` and `warnings` (what the last ai-separator run could not do).
+Optional fields include `album`, `year`, `decade`, `genres`, `languages`, `romanizedAliases` (for search), `bpm`, `originalKey`, `lufsGainDb` (loudness offset to -14 LUFS), `source` (where the song came from, e.g. its LRCLIB record), `reviewed` and `warnings` (what the last `ksong separate` run could not do).
 
 ### Assets
 
