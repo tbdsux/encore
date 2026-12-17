@@ -157,7 +157,7 @@ Pick an id that is not `mine` and does not start with `pack-`: those are the pac
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <summary>`, e.g. `feat(web): add queue drag and drop`. The `commit-msg` hook runs commitlint, and the `pre-commit` hook formats and lints staged files.
 
 - **Types**: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style`, `revert`.
-- **Scopes**: `web`, `ui`, `tokens`, `protocol`, `audio-web`, `core`, `server`, `desktop`, `apple`, `android`, `ai-separator`, `go` (Go workspace-wide), `tooling` (root tooling), `ci`, `deps`. Another scope only warns, so a new area can use its own; add it to `commitlint.rules.scope-enum` in `package.json` once it sticks.
+- **Scopes**: `web`, `docs` (the docs site), `ui`, `tokens`, `protocol`, `audio-web`, `core`, `server`, `desktop`, `apple`, `android`, `ai-separator`, `go` (Go workspace-wide), `tooling` (root tooling), `ci`, `deps`. Another scope only warns, so a new area can use its own; add it to `commitlint.rules.scope-enum` in `package.json` once it sticks.
 - Header and body lines stay within 100 characters.
 - One concern per commit: split unrelated changes into separate commits, even within one PR.
 
