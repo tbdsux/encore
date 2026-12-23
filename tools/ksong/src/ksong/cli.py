@@ -6,11 +6,12 @@
 - `ksong separate [--resync] PATH...` adds stems and word-synced lyrics to `.ksong` folder bundles:
   each PATH is a bundle, or a folder searched for them. Bundles run one at a time, each written in
   place with its `manifest.json` updated, which Encore picks up on its next folder rescan.
+- `ksong covers PATH...` adds covers to folder bundles saved before get saved them.
 - `ksong check [--download]` prints whether this install can run (check.py) as one JSON line.
 
 Every command prints one summary line per song or bundle on stdout, logs and progress on stderr.
 Exit codes: 0 all succeeded or were skipped, 1 one failed (the others still ran), 2 bad arguments
-(or, for separate, no bundle found).
+(or, for separate and covers, no bundle found).
 """
 
 import argparse
@@ -26,7 +27,7 @@ from ksong import pack
 from ksong.align import align, save
 from ksong.bundle import Bundle, find
 from ksong.check import check
-from ksong.get import Song, get, parse_song, uploads
+from ksong.get import Song, covers, get, parse_song, uploads
 from ksong.separate import describe, separate
 from ksong.youtube import id_from_url
 
@@ -141,9 +142,7 @@ def merge(path: Path, result: dict[str, Any], baked: int = 0) -> dict[str, Any]:
     manifest.pop("warnings", None)  # they say what the last run could not do
     if warnings:
         manifest["warnings"] = warnings
-    partial = path / ".manifest.json.partial"
-    partial.write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
-    partial.replace(path / "manifest.json")  # a reader never sees half a manifest
+    bundle.write(manifest)
     return manifest
 
 
@@ -363,6 +362,20 @@ def main(argv: list[str] | None = None) -> int:
         help="align the lyrics again, also in bundles that are done",
     )
 
+    covers_cmd = commands.add_parser(
+        "covers",
+        help="add covers to .ksong folder bundles that have none, in place",
+        description="Adds the thumbnail of the YouTube upload each .ksong folder bundle was saved "
+        "from as its cover, in place. ksong get saves new songs with theirs.",
+    )
+    covers_cmd.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="a .ksong folder bundle, or a folder to search for them",
+    )
+
     check_cmd = commands.add_parser(
         "check",
         help="print whether this install can run, as JSON",
@@ -382,6 +395,10 @@ def main(argv: list[str] | None = None) -> int:
             if missing := [str(p) for p in args.paths if not p.exists()]:
                 separate_cmd.error(f"no such file or folder: {', '.join(missing)}")
             return separate_all(args.paths, args.resync)
+        case "covers":
+            if missing := [str(p) for p in args.paths if not p.exists()]:
+                covers_cmd.error(f"no such file or folder: {', '.join(missing)}")
+            return covers(args.paths)
         case "packs":
             try:
                 return show_packs(args.pack)

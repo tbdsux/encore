@@ -20,6 +20,7 @@ from typing import Any
 
 from ksong.lyrics import Lyrics
 from ksong.separate import describe
+from ksong.youtube import IMAGE_TYPES
 
 AUDIO_TYPES = {
     ".mp3": "audio/mpeg",
@@ -47,6 +48,7 @@ class NewSong:
     duration_ms: int
     source: str  # the upload's URL; the song's id derives from it, unless `id` is set
     audio: Path
+    cover: Path | None = None
     lyrics: Lyrics | None = None
     lyrics_source: tuple[str, str] | None = None  # (provider, id), e.g. ("lrclib", "123")
     duet: bool = False
@@ -91,6 +93,8 @@ def save_bundle(folder: Path, name: str, song: NewSong, replaces: Path | None = 
         )
         caps["videoHasBurnedLyrics"] = False
         assets = {"baseAudio": describe(tmp, audio, mime)}
+        if song.cover:
+            assets["cover"] = copy_cover(song.cover, tmp)
         if song.lyrics is not None:
             doc = json.dumps(song.lyrics, ensure_ascii=False, separators=(",", ":")).encode()
             (tmp / "lyrics.json").write_bytes(doc)
@@ -118,6 +122,13 @@ def save_bundle(folder: Path, name: str, song: NewSong, replaces: Path | None = 
         return final
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # gone already once renamed
+
+
+def copy_cover(cover: Path, bundle: Path) -> dict[str, object]:
+    """Copies a picture into the bundle as its cover and returns its manifest asset."""
+    name = "cover" + cover.suffix.lower()
+    shutil.copyfile(cover, bundle / name)
+    return describe(bundle, name, IMAGE_TYPES[cover.suffix.lower()])
 
 
 def trash(bundle: Path) -> Path:

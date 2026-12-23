@@ -74,6 +74,7 @@ Each song becomes the folder bundle `DIR/<Artist> - <Title> [<upload id>].ksong`
 | File               | What                                                                                                                |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------ |
 | `audio.m4a`        | The upload's audio (`assets.baseAudio`), as YouTube serves it when it is AAC, else converted by ffmpeg              |
+| `cover.webp`       | The upload's thumbnail (`assets.cover`), as YouTube serves it (or `cover.jpg`); left out when it does not download  |
 | `lyrics.json`      | The lyrics (`assets.lyrics`): line-timed, or word-timed as LRCLIB timed them                                        |
 | `lyrics.line.json` | For line-timed lyrics, the same file: the source [`ksong separate`](/ksong/word-sync/) aligns from, never rewritten |
 | `manifest.json`    | The song ([below](#the-manifest))                                                                                   |

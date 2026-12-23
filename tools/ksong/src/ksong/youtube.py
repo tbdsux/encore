@@ -11,6 +11,12 @@ from typing import Any
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 SEARCH_LIMIT = 10
+IMAGE_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".png": "image/png",
+}
 # Known yt-dlp errors: a sentence for the user and the lower-case words of yt-dlp's message that
 # mark it, checked in order.
 EXPLANATIONS = (
@@ -110,9 +116,11 @@ def info(video: str) -> Upload:
 
 def audio(video: str, into: Path) -> Path:
     """Downloads an upload's audio into the folder `into` as `<id>.m4a`, which every browser
-    engine can decode (anything else is converted with ffmpeg), and returns its path."""
+    engine can decode (anything else is converted with ffmpeg), and returns its path. Its
+    thumbnail lands beside it (`cover_in`), when it has one that downloads."""
     options = {
         "noplaylist": True,
+        "writethumbnail": True,
         "format": "bestaudio[ext=m4a]/bestaudio",
         "outtmpl": str(into / f"{video}.%(ext)s"),
         "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}],
@@ -123,3 +131,20 @@ def audio(video: str, into: Path) -> Path:
     if not path.is_file():
         raise OSError(f"yt-dlp wrote no .m4a for {video}")
     return path
+
+
+def thumbnail(video: str, into: Path) -> None:
+    """Downloads an upload's thumbnail alone into the folder `into`, for `cover_in`."""
+    options = {
+        "noplaylist": True,
+        "skip_download": True,
+        "writethumbnail": True,
+        "outtmpl": str(into / f"{video}.%(ext)s"),
+    }
+    with ytdlp(**options) as ydl:
+        ydl.download([watch_url(video)])
+
+
+def cover_in(folder: Path, video: str) -> Path | None:
+    """The thumbnail of an upload downloaded into `folder`, if there is one."""
+    return next((p for t in IMAGE_TYPES if (p := folder / f"{video}{t}").is_file()), None)

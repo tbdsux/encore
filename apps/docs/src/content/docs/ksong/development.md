@@ -24,10 +24,10 @@ docker build -t encore-ksong .
 | Module                                | What it does                                                                                   |
 | :------------------------------------ | :--------------------------------------------------------------------------------------------- |
 | `cli.py`                              | The `ksong` command and its subcommands; `separate`'s run over bundles                         |
-| `get.py`                              | `get` and `uploads`: a song's recordings, its upload, skips and twins, replacing               |
+| `get.py`                              | `get`, `uploads` and `covers`: a song's recordings, its upload, skips and twins, replacing     |
 | `lrclib.py`                           | LRCLIB's API, records grouped by recording, the lyrics that suit an upload                     |
 | `rank.py`                             | Which uploads are a song's original recording, best first, and the folding that compares names |
-| `youtube.py`                          | yt-dlp as a library: flat searches, one upload's details, its audio; its errors as sentences   |
+| `youtube.py`                          | yt-dlp as a library: flat searches, an upload's details, audio and thumbnail; its errors       |
 | `lyrics.py`                           | LRC and LRCLIB lyricsfiles as lyrics documents                                                 |
 | `save.py`                             | A fetched song as a bundle, written under `.saving-*`                                          |
 | `pack.py`, `packs/*.json`             | The curated packs and pack files                                                               |

@@ -63,12 +63,13 @@ class FakeLRCLIB:
 
 class FakeYouTube:
     """Answers searches from `found`, lookups from `info`, and downloads any upload but those in
-    `fail`, as a few bytes of audio."""
+    `fail`, as a few bytes of audio and, but for those in `bare`, of a thumbnail."""
 
     def __init__(self) -> None:
         self.found: dict[str, list[Upload]] = {}
         self.info: dict[str, Upload] = {}
         self.fail: dict[str, str] = {}
+        self.bare: set[str] = set()
         self.searched: list[str] = []
         self.downloaded: list[str] = []
 
@@ -87,7 +88,14 @@ class FakeYouTube:
             raise RuntimeError(self.fail[video])
         print("[download] 100%")  # a library printing to stdout must not mix with the summaries
         (into / f"{video}.m4a").write_bytes(f"m4a audio of {video}".encode())
+        self.thumbnail(video, into)
         return into / f"{video}.m4a"
+
+    def thumbnail(self, video: str, into: Path) -> None:
+        if video in self.fail:
+            raise RuntimeError(self.fail[video])
+        if video not in self.bare:
+            (into / f"{video}.webp").write_bytes(f"cover of {video}".encode())
 
 
 @pytest.fixture
@@ -103,6 +111,7 @@ def yt(monkeypatch: pytest.MonkeyPatch) -> FakeYouTube:
     monkeypatch.setattr("ksong.youtube.search", fake.search)
     monkeypatch.setattr("ksong.youtube.info", fake.lookup)
     monkeypatch.setattr("ksong.youtube.audio", fake.audio)
+    monkeypatch.setattr("ksong.youtube.thumbnail", fake.thumbnail)
     return fake
 
 
@@ -238,6 +247,7 @@ def test_gets_songs(
     assert africa["id"] == song_id(watch_url("BBBBBBBBBBB"))
     assert africa["durationMs"] == 225400
     assert africa["capabilities"]["hasWordSync"] is True
+    assert africa["assets"]["cover"]["path"] == "cover.webp"
     assert africa["source"]["reference"] == watch_url("BBBBBBBBBBB")
     assert africa["source"]["lyrics"] == {"provider": "lrclib", "id": "2"}
     assert not (library / "Toto - Africa [BBBBBBBBBBB].ksong/lyrics.line.json").exists()
@@ -319,6 +329,44 @@ def write_manifest(
         "source": {"type": source, "reference": reference},
     }
     (bundle / "manifest.json").write_text(json.dumps(manifest))
+
+
+def test_adds_covers(
+    library: Path, yt: FakeYouTube, sleeps: list[float], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def bundle(name: str, video: str | None) -> Path:
+        path = library / f"{name}.ksong"
+        path.mkdir()
+        write_manifest(path, name, "Toto", watch_url(video) if video else "/music/a.mp3")
+        return path
+
+    africa = bundle("Africa", "AAAAAAAAAAA")
+    bundle("Bare", "BBBBBBBBBBB")
+    bundle("Gone", "CCCCCCCCCCC")
+    bundle("Local", None)
+    yt.bare.add("BBBBBBBBBBB")
+    yt.fail["CCCCCCCCCCC"] = "ERROR: [youtube] CCCCCCCCCCC: Video unavailable"
+    before = json.loads((africa / "manifest.json").read_text())
+    assert run(capsys, "covers", library) == (
+        1,
+        [
+            "Africa.ksong: added its cover",
+            "Bare.ksong: failed: Its upload has no thumbnail that downloads.",
+            "Gone.ksong: failed: This video was removed or is private.",
+            "Local.ksong: skipped, not from a YouTube upload",
+        ],
+    )
+    assert len(sleeps) == 3  # after each fetch, whether it worked or not
+    manifest = json.loads((africa / "manifest.json").read_text())
+    cover = manifest["assets"].pop("cover")
+    assert manifest == before  # nothing else changes
+    assert (cover["path"], cover["mimeType"]) == ("cover.webp", "image/webp")
+    assert (africa / "cover.webp").read_bytes() == b"cover of AAAAAAAAAAA"
+    assert not yt.downloaded  # the song's audio is not fetched again
+    assert run(capsys, "covers", africa) == (0, [f"{africa}: skipped, has a cover"])
+    with pytest.raises(SystemExit) as err:
+        run(capsys, "covers", library / "nowhere")
+    assert err.value.code == 2
 
 
 def test_replaces_a_song(

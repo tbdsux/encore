@@ -46,7 +46,9 @@ def test_saves_a_bundle(tmp_path: Path) -> None:
     folder, audio = tmp_path / "library", tmp_path / "FTQbiNvZqaY.m4a"
     folder.mkdir()
     audio.write_bytes(b"m4a audio")
-    path = save_bundle(folder, "Toto - Africa: Live? [FTQbiNvZqaY]", song(audio))
+    cover = tmp_path / "FTQbiNvZqaY.webp"
+    cover.write_bytes(b"a picture")
+    path = save_bundle(folder, "Toto - Africa: Live? [FTQbiNvZqaY]", song(audio, cover=cover))
     assert path == folder / "Toto - Africa Live [FTQbiNvZqaY].ksong"
     m = manifest_of(path)
     assert m["assets"]["baseAudio"] == {
@@ -56,6 +58,11 @@ def test_saves_a_bundle(tmp_path: Path) -> None:
         "sha256": "dee3d657f778e0de77572b0306daf54c6e5b8294f3e132011d78184cc22d184b",
     }
     assert m["assets"]["lyrics"]["path"] == "lyrics.json"
+    assert (m["assets"]["cover"]["path"], m["assets"]["cover"]["mimeType"]) == (
+        "cover.webp",
+        "image/webp",
+    )
+    assert (path / "cover.webp").read_bytes() == b"a picture"
     assert (m["id"], m["title"], m["artist"], m["album"]) == (
         song_id(URL),
         "Africa",

@@ -22,7 +22,7 @@ from ksong.bundle import Bundle, find
 from ksong.lrclib import LRCLIB, Cluster, NoSyncedLyrics, Record
 from ksong.lyrics import clean_title
 from ksong.rank import altered, rank_uploads
-from ksong.save import NewSong, save_bundle
+from ksong.save import NewSong, copy_cover, save_bundle
 from ksong.youtube import Upload, explain
 
 NO_LYRICS = "LRCLIB has no synced lyrics for this song."
@@ -251,6 +251,7 @@ def fetch(lrclib: LRCLIB, song: Song, folder: Path, saved: list[Saved], replace:
                 duration_ms=pick.duration_ms,
                 source=pick.url,
                 audio=audio,
+                cover=youtube.cover_in(Path(tmp), pick.id),
                 lyrics=lyrics,
                 lyrics_source=("lrclib", record.id),
                 duet=song.duet,
@@ -296,6 +297,56 @@ def get(folder: Path, songs: list[Song], replace: bool) -> int:
                 log.exception("%s failed", song.name)
                 summary, failed = f"failed: {str(err) or type(err).__name__}", True
         print(f"{song.name}: {' '.join(summary.split())}", flush=True)
+    return 1 if failed else 0
+
+
+def add_cover(path: Path) -> str:
+    """Adds the thumbnail of the upload a folder bundle was saved from as its cover, and says what
+    it did."""
+    bundle = Bundle(path)
+    manifest = bundle.manifest()
+    if "cover" in manifest["assets"]:
+        return "skipped, has a cover"
+    if not (video := upload_of(manifest)):
+        return "skipped, not from a YouTube upload"
+    with tempfile.TemporaryDirectory(prefix="ksong-") as tmp:
+        try:
+            youtube.thumbnail(video, Path(tmp))
+        except Exception as err:
+            raise Failed(explain(err) or "Could not fetch this song's cover.") from err
+        if not (cover := youtube.cover_in(Path(tmp), video)):
+            raise Failed("Its upload has no thumbnail that downloads.")
+        asset = copy_cover(cover, path)
+    manifest = bundle.manifest()  # read again: the app may have changed it meanwhile
+    manifest["assets"]["cover"] = asset
+    bundle.write(manifest)
+    return "added its cover"
+
+
+def covers(paths: list[Path]) -> int:
+    """Runs `add_cover` on every folder bundle at or under `paths`, a fetch a second, printing one
+    line for each. 0 when none failed, 1 otherwise, 2 when there is no bundle."""
+    bundles, notes = find(paths)
+    for note in notes:
+        print(note, flush=True)
+    if not bundles:
+        print("ksong: found no .ksong folder bundle", file=sys.stderr)
+        return 2
+    failed = fetched = False
+    for path, name in bundles:
+        if fetched:
+            time.sleep(FETCH_GAP_S)
+        try:
+            with contextlib.redirect_stdout(sys.stderr):  # stdout carries the summary lines
+                summary = add_cover(path)
+            fetched = not summary.startswith("skipped")
+        except Failed as err:
+            log.warning("%s: %s", name, err.__cause__ or err)
+            summary, failed, fetched = f"failed: {err}", True, True
+        except Exception as err:  # whatever broke, say why and go on with the next bundle
+            log.exception("%s failed", name)
+            summary, failed = f"failed: {str(err) or type(err).__name__}", True
+        print(f"{name}: {' '.join(summary.split())}", flush=True)
     return 1 if failed else 0
 
 

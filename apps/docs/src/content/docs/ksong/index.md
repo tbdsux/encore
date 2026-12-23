@@ -14,6 +14,7 @@ ksong is a standalone Python toolkit that gets and prepares songs for Encore as 
 | `ksong uploads`  | Lists the uploads a get would try for a song, best first                                                                                                      |
 | `ksong packs`    | Lists the curated song packs, or the songs of one ([packs](/ksong/packs/))                                                                                    |
 | `ksong separate` | Adds stems and word-synced lyrics to bundles, in place ([word sync](/ksong/word-sync/))                                                                       |
+| `ksong covers`   | Adds covers to bundles saved without one ([covers](/ksong/usage/#ksong-covers))                                                                               |
 | `ksong check`    | Says whether this install can run                                                                                                                             |
 
 - **Songs:** `ksong get` saves a song Encore plays right away, with line-timed lyrics: by name, from a curated pack or a pack file, from one LRCLIB record, or from one upload you pick.

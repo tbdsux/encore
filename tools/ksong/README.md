@@ -4,6 +4,7 @@ A standalone Python toolkit that gets and prepares songs for [Encore](../../READ
 
 - **`ksong get`** fetches songs into a music folder: the YouTube upload of each song's original recording (through [yt-dlp](https://github.com/yt-dlp/yt-dlp)) and LRCLIB's synced lyrics timed to it, saved as a bundle Encore plays right away with line-timed lyrics. By name, from a curated pack or a pack file, from one LRCLIB record, or from one upload you pick ([How a song is picked](#how-a-song-is-picked)).
 - **`ksong separate`** adds stems and word-synced lyrics to bundles, in place: a 2-pass separation (`BS-RoFormer`, then `Mel-Band-RoFormer Karaoke`) into `instrumental`, `backing` and `lead`, so the player can turn the vocals down or off; then, for line-timed lyrics (LRCLIB's), it times each word against the vocal stems, so the sweep follows the singer (plan §3.2). F0 pitch extraction (`RMVPE`) comes later.
+- **`ksong covers`** adds covers to bundles saved without one.
 - **`ksong uploads`**, **`ksong packs`** and **`ksong check`** show what a get would try, the curated packs, and whether this install can run.
 
 Encore never runs ksong and works without it. Leave Encore running or not: it picks up each bundle ksong writes or changes at its next rescan (it indexes a folder bundle again whenever its `manifest.json` changes). Encore still fixes lyrics itself (Try other lyrics, Use my .lrc, Looks good, and the timing nudge it keeps as the manifest's `lyricOffsetMs`) and shows **Needs review** from the manifest's `warnings` and `alignment`; `ksong separate --resync` times the words again after such a fix.
@@ -28,10 +29,11 @@ ksong get --into DIR [--replace] --youtube URL SONG
 ksong uploads SONG
 ksong packs [NAME_OR_FILE]
 ksong separate [--resync] PATH...
+ksong covers PATH...
 ksong check [--download]
 ```
 
-A **SONG** is `"Artist - Title"`, split at the first `-`. Every command prints one summary line per song or bundle on stdout, and logs and progress on stderr. Exit codes: `0` every song or bundle succeeded or was skipped, `1` at least one failed (the others still ran), `2` bad arguments (a folder or pack that does not exist, a bad pack file, a SONG without `-`; for `separate`, also no folder bundle found).
+A **SONG** is `"Artist - Title"`, split at the first `-`. Every command prints one summary line per song or bundle on stdout, and logs and progress on stderr. Exit codes: `0` every song or bundle succeeded or was skipped, `1` at least one failed (the others still ran), `2` bad arguments (a folder or pack that does not exist, a bad pack file, a SONG without `-`; for `separate` and `covers`, also no folder bundle found).
 
 ```console
 $ ksong get --into ~/Music/Karaoke --pack 80s
@@ -76,6 +78,7 @@ https://www.youtube.com/watch?v=U1LB_OerHCE	Toto - Africa (Lyrics)	7clouds	4:55
 Each song becomes the folder `DIR/<Artist> - <Title> [<upload id>].ksong` (characters file systems refuse dropped, at most 120 bytes), written under a hidden `.saving-*` name in DIR and renamed once complete, so Encore never sees half a bundle (its scan skips hidden folders, and sweeps stale `.saving-*` ones):
 
 - `audio.m4a` (`assets.baseAudio`): the upload's audio, as YouTube serves it when it is AAC, else converted by ffmpeg.
+- `cover.webp` or `cover.jpg` (`assets.cover`): the upload's thumbnail, as YouTube serves it; left out when it does not download.
 - `lyrics.json` (`assets.lyrics`), and for line-timed lyrics the same file as `lyrics.line.json`, the source `ksong separate` aligns from.
 - `manifest.json` ([manifest.schema.json](../../packages/protocol/schemas/manifest.schema.json)): `id` (a UUID derived from the upload's URL, or the replaced bundle's), `title`, `artist`, `album` (the lyrics record's), `year`, `decade` and `genres` (a pack's), `durationMs` (the upload's), `lufsGainDb` (the gain to -14 LUFS, measured with ffmpeg's EBU R128 filter), `lyricOffsetMs: 0`, `duetMode` and `singers` (two for a duet), `capabilities` (`hasWordSync` for word-timed lyrics), `assets` with each file's size and SHA-256, and `source`: `{"type": "external_adapter", "reference": "<upload URL>", "lyrics": {"provider": "lrclib", "id": "<record>"}, "importedAt": "<UTC time>"}`.
 
@@ -127,6 +130,10 @@ Paper Lanterns.ksong: 3 stems, 31 of 34 lines word-synced
 - **Output**: one summary line per bundle: the stems it has, how many lines were word-synced, and the run's warnings in parentheses; `skipped, done`; or `failed: ` and why.
 
 Leave Encore running or not: the run re-reads `manifest.json` right before it writes it, and keeps what Encore changed meanwhile ([What separate writes](#what-separate-writes)).
+
+### `ksong covers`
+
+Adds the thumbnail of the upload a folder bundle was saved from as its cover (`cover.webp` or `cover.jpg`, `assets.cover`), for bundles that have none; the audio is not downloaded again. **PATH** is what it is for `ksong separate`. It fetches one a second, and skips bundles that have a cover or were not saved from YouTube.
 
 ### `ksong check`
 

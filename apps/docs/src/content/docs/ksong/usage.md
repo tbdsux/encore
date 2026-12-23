@@ -11,6 +11,7 @@ ksong get --into DIR [--replace] --youtube URL SONG
 ksong uploads SONG
 ksong packs [NAME_OR_FILE]
 ksong separate [--resync] PATH...
+ksong covers PATH...
 ksong check [--download]
 ```
 
@@ -31,11 +32,11 @@ Old Hits/Tin Roofs.ksong: 2 stems (The lead and backing split failed; this song 
 Paper Lanterns.ksong: 3 stems, 31 of 34 lines word-synced
 ```
 
-| Exit code | Meaning                                                                                                                                     |
-| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`       | Every song or bundle succeeded or was skipped                                                                                               |
-| `1`       | At least one failed (the others still ran)                                                                                                  |
-| `2`       | Bad arguments: a folder, path or pack that does not exist, a bad pack file, a SONG without `-`; for `separate`, also no folder bundle found |
+| Exit code | Meaning                                                                                                                                                  |
+| :-------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | Every song or bundle succeeded or was skipped                                                                                                            |
+| `1`       | At least one failed (the others still ran)                                                                                                               |
+| `2`       | Bad arguments: a folder, path or pack that does not exist, a bad pack file, a SONG without `-`; for `separate` and `covers`, also no folder bundle found |
 
 ## `ksong separate`
 
@@ -64,6 +65,19 @@ ksong separate --resync ~/Music/"Artist - Title.ksong"
 ### With Encore running
 
 Leave Encore running or not: the run re-reads `manifest.json` right before it writes it, and keeps what Encore changed meanwhile ([what it writes](/ksong/output/)).
+
+## `ksong covers`
+
+`ksong get` saves each song with its upload's thumbnail as the cover. `ksong covers` adds one to the folder bundles that have none, such as those saved by an older ksong, without downloading their audio again:
+
+```console
+$ ksong covers ~/Music/Karaoke
+Night Bus.ksong: skipped, has a cover
+Paper Lanterns.ksong: added its cover
+Tin Roofs.ksong: skipped, not from a YouTube upload
+```
+
+**PATH** is what it is for `ksong separate`. It fetches one thumbnail a second.
 
 ## Without installing
 

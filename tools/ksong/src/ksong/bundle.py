@@ -21,6 +21,12 @@ class Bundle:
             raise TypeError("manifest.json is not an object")
         return manifest
 
+    def write(self, manifest: dict[str, Any]) -> None:
+        """Replaces the bundle's `manifest.json`; a reader never sees half of it."""
+        partial = self.path / ".manifest.json.partial"
+        partial.write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
+        partial.replace(self.path / "manifest.json")
+
     def asset(self, role: str) -> str | None:
         """The bundle-relative path of `assets.<role>` in its `manifest.json`, if it has one."""
         manifest = self.manifest()
