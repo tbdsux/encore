@@ -173,16 +173,17 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 3. Open a PR against `main` and fill in the template.
 4. CI runs only the workflows whose paths changed (plan §11.3); all must pass before merge.
 
-| Workflow           | Runs when these change                                                                                                        | What it runs                                                                                                                |
-| :----------------- | :---------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| `lint.yml`         | every PR and push to `main`                                                                                                   | oxfmt check and oxlint over the whole repository; toolchain pins (`package.json`, `go.work`, Dockerfiles) match `mise.toml` |
-| `web.yml`          | `apps/web/**`, `apps/docs/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`) | Typecheck, tests, build (docs site too), generated-files check (Linux)                                                      |
-| `go.yml`           | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`                                              | golangci-lint, `go test`, `go build` for `core` and `apps/server` (Linux)                                                   |
-| `server-image.yml` | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore`  | Server Docker image, and a scan of a song in it (Linux)                                                                     |
-| `desktop.yml`      | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`            | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
-| `apple.yml`        | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
-| `ksong.yml`        | `tools/ksong/**`, `packages/protocol/**`, `mise.toml`                                                                         | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
-| `commits.yml`      | every PR                                                                                                                      | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
+| Workflow              | Runs when these change                                                                                                        | What it runs                                                                                                                |
+| :-------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `lint.yml`            | every PR and push to `main`                                                                                                   | oxfmt check and oxlint over the whole repository; toolchain pins (`package.json`, `go.work`, Dockerfiles) match `mise.toml` |
+| `web.yml`             | `apps/web/**`, `apps/docs/**`, `packages/**`, root JS config (`package.json`, `bun.lock`, `turbo.json`, `tsconfig.base.json`) | Typecheck, tests, build (docs site too), generated-files check (Linux)                                                      |
+| `go.yml`              | `core/**`, `apps/server/**`, `packages/protocol/**`, `go.work*`, `.golangci.yml`                                              | golangci-lint, `go test`, `go build` for `core` and `apps/server` (Linux)                                                   |
+| `server-image.yml`    | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore`  | Server Docker image, and a scan of a song in it (Linux)                                                                     |
+| `desktop.yml`         | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`            | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
+| `desktop-release.yml` | a `desktop/v*` tag                                                                                                            | The Mac disk image (Apple silicon and Intel), signed and notarized when the secrets are set, into a draft release           |
+| `apple.yml`           | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
+| `ksong.yml`           | `tools/ksong/**`, `packages/protocol/**`, `mise.toml`                                                                         | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
+| `commits.yml`         | every PR                                                                                                                      | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 
 Each workflow also runs when its own file changes. There is no Android workflow yet: it arrives with the Gradle project in Phase 3 and will watch `apps/android/**`, `packages/protocol/**` and `packages/tokens/**`. A PR that only touches files outside these paths (say, `README.md`) runs only `commits.yml` and `lint.yml`.
 
@@ -203,7 +204,31 @@ Each deployable artifact is versioned and tagged on its own (plan §11.3), with 
 | `android/vX.Y.Z` | Android, Android TV and Fire TV apps       |
 | `ksong/vX.Y.Z`   | ksong toolkit and its Docker image         |
 
-All of them share one protocol version (`PROTOCOL_VERSION` in `packages/protocol/src/index.ts`), which the server reports at `/api/v1/system/info` so clients can check compatibility. Release workflows arrive with each artifact's first release; until then nothing is tagged.
+All of them share one protocol version (`PROTOCOL_VERSION` in `packages/protocol/src/index.ts`), which the server reports at `/api/v1/system/info` so clients can check compatibility. The desktop app has a release workflow; the others get theirs with their first release.
+
+### Releasing the desktop app
+
+1. Tag the commit on `main` and push the tag. The version comes from it; one with a suffix, such as `desktop/v0.2.0-beta.1`, makes a pre-release.
+
+   ```bash
+   git tag desktop/v0.1.0
+   git push origin desktop/v0.1.0
+   ```
+
+2. `desktop-release.yml` builds `encore-<version>.dmg` and puts it in a draft release with its checksum and generated notes.
+3. Download it from the draft, try it, edit the notes, then publish: `gh release edit desktop/v0.1.0 --draft=false`.
+
+To sign and notarize releases, so macOS opens them without a warning, the repository needs a **Developer ID Application** certificate (a paid Apple Developer account makes one) as these secrets. Export it with its key from Keychain Access as a `.p12` file with a password; the app-specific password comes from [account.apple.com](https://account.apple.com). Without the secrets, the release notes tell people how to open the app.
+
+```bash
+base64 -i certificate.p12 | gh secret set MACOS_CERTIFICATE
+gh secret set MACOS_CERTIFICATE_PASSWORD
+gh secret set APPLE_ID
+gh secret set APPLE_TEAM_ID
+gh secret set APPLE_APP_PASSWORD
+```
+
+Keep `identifier` in `apps/desktop/mygo.config.ts` as it is once a release is out: macOS keys the app's permissions and saved settings on it.
 
 ## Model weights and media
 

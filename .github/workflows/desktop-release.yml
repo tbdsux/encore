@@ -1,0 +1,96 @@
+# Builds the Mac app of a desktop/vX.Y.Z tag into a draft release, for a maintainer to try and
+# publish (CONTRIBUTING.md, "Releases").
+name: Desktop release
+
+on:
+  push:
+    tags: ['desktop/v*']
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # the draft release
+    steps:
+      - name: Read the version off the tag
+        run: |
+          version=${GITHUB_REF_NAME#desktop/v}
+          echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || {
+            echo "::error::$GITHUB_REF_NAME is not desktop/vX.Y.Z"
+            exit 1
+          }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No caches: nothing another run wrote goes into a release.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          no-cache: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - run: bun install --frozen-lockfile
+      # Without these secrets the app is signed ad hoc, and its release notes say how to open it.
+      - name: Import the Developer ID certificate
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "::warning::No MACOS_CERTIFICATE secret: this build is not notarized."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -base64 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+          identity=$(security find-identity -v -p codesigning "$keychain" |
+            sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || {
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application certificate"
+            exit 1
+          }
+          xcrun notarytool store-credentials notary --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "MACOS_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+      - name: Build the disk image
+        run: |
+          bun run build --filter=@encore/web
+          bun run --cwd apps/desktop package -version "$VERSION"
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apps/desktop/build/darwin-universal
+          shasum -a 256 ./*.dmg > SHA256SUMS
+          {
+            echo "Open the disk image and drag Encore to Applications. It needs macOS 13 or later, on Apple silicon or Intel, and [ffmpeg](https://ffmpeg.org) to read your music: \`brew install ffmpeg\`."
+            if [ -z "$MACOS_SIGNING_IDENTITY" ]; then
+              echo
+              echo "Apple has not notarized this build, so macOS blocks it the first time: open it once, then choose **Open Anyway** in System Settings > Privacy & Security."
+            fi
+          } > notes.md
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; *) prerelease=() ;; esac
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Encore $VERSION for Mac" \
+              --notes-file notes.md --generate-notes "${prerelease[@]}"
+          gh release upload "$GITHUB_REF_NAME" --clobber ./*.dmg SHA256SUMS

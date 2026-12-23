@@ -1,11 +1,22 @@
 ---
 title: The desktop app
-description: Run and package the MyGo desktop app, where it keeps its data and logs.
+description: Install the desktop app, run and package it from source, and where it keeps its data and logs.
 sidebar:
   order: 3
 ---
 
-The desktop app wraps the Go core and the web app in one [MyGo](https://mygo.run) window.
+The desktop app wraps the Go core and the web app in one [MyGo](https://mygo.run) window. It runs on macOS 13 or later, on Apple silicon and Intel; Windows and Linux builds are not made yet.
+
+## Install
+
+Releases of the app are the ones tagged `desktop/v…` on the [releases page](https://github.com/tbdsux/encore/releases).
+
+1. Download `encore-<version>.dmg`, open it and drag Encore to Applications.
+2. Install [ffmpeg](https://ffmpeg.org), which Encore reads your music with: `brew install ffmpeg`. The Library says so while it is missing.
+
+:::note[macOS blocks the app?]
+A release whose notes say Apple has not notarized it is blocked the first time. Open it once, then choose **Open Anyway** in **System Settings > Privacy & Security**.
+:::
 
 ## Develop
 
@@ -21,7 +32,12 @@ Runs the app with live reload: it starts the web dev server and loads http://loc
 bun run build --filter=@encore/desktop
 ```
 
-Packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`.
+Packages the app into `apps/desktop/build/<os>-<arch>/`, with the web build embedded and served together with the core API from `mygo://localhost/`. For a disk image that runs on both kinds of Mac, as releases have:
+
+```bash
+bun run build --filter=@encore/web
+bun run --cwd apps/desktop package
+```
 
 ## How it runs
 
