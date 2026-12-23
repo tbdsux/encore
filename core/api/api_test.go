@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"go.yaml.in/yaml/v3"
 )
 
 var web = fstest.MapFS{
@@ -88,5 +90,44 @@ func TestProtocolVersionMatchesTypeScript(t *testing.T) {
 	}
 	if ts, _ := strconv.Atoi(string(m[1])); ts != ProtocolVersion {
 		t.Errorf("api.ProtocolVersion = %d, @encore/protocol PROTOCOL_VERSION = %d", ProtocolVersion, ts)
+	}
+}
+
+// openapi.yaml marks the operations this server does not serve yet; every other one has a route.
+func TestSpecMarksWhatIsNotBuilt(t *testing.T) {
+	src, err := os.ReadFile("../../packages/protocol/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(src, &spec); err != nil || len(spec.Paths) == 0 {
+		t.Fatalf("openapi.yaml: %d paths, %v", len(spec.Paths), err)
+	}
+	h := New(Options{})
+	param := regexp.MustCompile(`\{\w+\}`)
+	for path, item := range spec.Paths {
+		for method, node := range item {
+			if method == "parameters" {
+				continue
+			}
+			var op struct {
+				Summary string `yaml:"summary"`
+			}
+			if err := node.Decode(&op); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), strings.ToUpper(method), "/api/v1"+param.ReplaceAllString(path, "x"), nil))
+			var body struct {
+				Detail string `json:"detail"`
+			}
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			built := rec.Code != http.StatusNotFound || body.Detail != "" // a route's own 404 says what is missing
+			if marked := strings.HasPrefix(op.Summary, "Not built yet"); built == marked {
+				t.Errorf("%s %s: has a route %v, marked \"Not built yet\" %v", method, path, built, marked)
+			}
+		}
 	}
 }

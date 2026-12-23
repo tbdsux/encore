@@ -19,6 +19,9 @@ info:
     (`next`, removing or reordering other people's requests, `playback.state`) need a host's
     token. With the Host PIN on only `createRoom` with a host token makes a host, and a new PIN
     makes the room's other hosts guests, which the next `room.snapshot` shows.
+
+    Messages marked "Not built yet" are planned: the hub ignores those commands and never sends
+    those events.
   license:
     name: MIT
 defaultContentType: application/json
@@ -144,7 +147,7 @@ components:
       payload: { $ref: '#/components/schemas/PlaybackCommand' }
     partyReaction:
       name: party.reaction
-      summary: Floating emoji reaction (per-guest cooldown).
+      summary: Not built yet. Floating emoji reaction (per-guest cooldown).
       payload:
         type: object
         additionalProperties: false
@@ -153,7 +156,7 @@ components:
           emoji: { type: string, minLength: 1 }
     partySfx:
       name: party.sfx
-      summary: Soundboard effect (per-guest cooldown, e.g. 1 per 5 s).
+      summary: Not built yet. Soundboard effect (per-guest cooldown, e.g. 1 per 5 s).
       payload:
         type: object
         additionalProperties: false
@@ -162,7 +165,7 @@ components:
           sfxId: { $ref: '#/components/schemas/SfxId' }
     micClockPing:
       name: mic.clock_ping
-      summary: NTP-style clock sync probe (3 samples, lowest RTT wins).
+      summary: Not built yet. NTP-style clock sync probe (3 samples, lowest RTT wins).
       payload:
         type: object
         additionalProperties: false
@@ -171,7 +174,7 @@ components:
           clientSendMs: { type: number }
     micPitchFrame:
       name: mic.pitch_frame
-      summary: Phone-as-a-Mic pitch telemetry at 30–50 Hz from the active singer(s).
+      summary: Not built yet. Phone-as-a-Mic pitch telemetry at 30–50 Hz from the active singer(s).
       payload:
         type: object
         additionalProperties: false
@@ -184,7 +187,7 @@ components:
           singerSlot: { $ref: '#/components/schemas/SingerSlot' }
     quizAnswer:
       name: quiz.answer
-      summary: Answer the active Party Quiz round.
+      summary: Not built yet. Answer the active Party Quiz round.
       payload:
         type: object
         additionalProperties: false
@@ -226,7 +229,7 @@ components:
           current: { $ref: '#/components/schemas/CurrentItem' }
     micClockPong:
       name: mic.clock_pong
-      summary: Clock sync reply.
+      summary: Not built yet. Clock sync reply.
       payload:
         type: object
         additionalProperties: false
@@ -237,7 +240,7 @@ components:
           serverSendMs: { type: number }
     scoreLiveUpdate:
       name: score.live_update
-      summary: Live pitch trail, phrase rating, combo and score for one singer.
+      summary: Not built yet. Live pitch trail, phrase rating, combo and score for one singer.
       payload:
         type: object
         additionalProperties: false
@@ -255,7 +258,7 @@ components:
           score: { type: integer, minimum: 0 }
     partyReactionBroadcast:
       name: party.reaction_broadcast
-      summary: Show a floating reaction on the Stage.
+      summary: Not built yet. Show a floating reaction on the Stage.
       payload:
         type: object
         additionalProperties: false
@@ -265,7 +268,7 @@ components:
           emoji: { type: string, minLength: 1 }
     partySfxPlay:
       name: party.sfx_play
-      summary: Play a soundboard effect on the Stage.
+      summary: Not built yet. Play a soundboard effect on the Stage.
       payload:
         type: object
         additionalProperties: false
@@ -275,7 +278,7 @@ components:
           sfxId: { $ref: '#/components/schemas/SfxId' }
     quizRoundStart:
       name: quiz.round_start
-      summary: Start a Party Quiz round on the Stage and phones.
+      summary: Not built yet. Start a Party Quiz round on the Stage and phones.
       payload:
         type: object
         additionalProperties: false
@@ -298,7 +301,7 @@ components:
           endsAtServerMs: { type: number }
     quizRoundReveal:
       name: quiz.round_reveal
-      summary: Reveal the correct answer.
+      summary: Not built yet. Reveal the correct answer.
       payload:
         type: object
         additionalProperties: false
@@ -308,7 +311,7 @@ components:
           correctChoiceId: { type: string }
     quizLeaderboard:
       name: quiz.leaderboard
-      summary: Current quiz standings.
+      summary: Not built yet. Current quiz standings.
       payload:
         type: object
         additionalProperties: false

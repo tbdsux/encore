@@ -8,8 +8,10 @@ info:
     the room WebSocket described in `asyncapi.yaml`. `info.version` major tracks `PROTOCOL_VERSION`.
 
     Auth is optional on a LAN (plan §8.3): guests send the token from `joinRoom`, host-only
-    operations need a host token once the Host PIN is enabled, and an admin token is required only
-    when the server is exposed beyond the LAN.
+    operations need a host token once the Host PIN is enabled. Nothing guards a server exposed
+    beyond the LAN yet (`createAdminToken` is planned): put a login in front of it.
+
+    Operations marked "Not built yet" are planned: this server answers them 404.
 
     With the Host PIN on, every request that changes the library or the server (any method but
     GET, HEAD and OPTIONS) needs a host token as its bearer token, from `createHostToken` or
@@ -94,7 +96,7 @@ paths:
     post:
       operationId: createAdminToken
       tags: [system]
-      summary: Exchange the admin password for an admin token (remote exposure only).
+      summary: Not built yet. Exchange the admin password for an admin token (remote exposure only).
       requestBody:
         required: true
         content:
@@ -283,7 +285,7 @@ paths:
     get:
       operationId: downloadBundle
       tags: [sync]
-      summary: Whole `.ksong` bundle as an uncompressed (STORE) ZIP.
+      summary: Not built yet. Whole `.ksong` bundle as an uncompressed (STORE) ZIP.
       responses:
         '200':
           description: Bundle archive.
@@ -301,7 +303,7 @@ paths:
     post:
       operationId: diffSync
       tags: [sync]
-      summary: Return only new/changed songs and the asset hashes the client is missing.
+      summary: Not built yet. Return only new/changed songs and the asset hashes the client is missing.
       requestBody:
         required: true
         content:
@@ -475,6 +477,7 @@ paths:
     get:
       operationId: listProfiles
       tags: [profiles]
+      summary: Not built yet. The household's singer profiles.
       responses:
         '200':
           description: Household singer profiles.
@@ -485,6 +488,7 @@ paths:
     post:
       operationId: createProfile
       tags: [profiles]
+      summary: Not built yet. Add a singer profile.
       requestBody:
         required: true
         content:
@@ -571,7 +575,9 @@ components:
           additionalProperties: false
           required: [lrclibMirrorReady, hostPinEnabled]
           properties:
-            lrclibMirrorReady: { type: boolean }
+            lrclibMirrorReady:
+              type: boolean
+              description: Whether lyrics come from an offline LRCLIB copy; always false, as there is none yet.
             hostPinEnabled: { type: boolean }
 
     HostPinRequest:

@@ -52,7 +52,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Exchange the admin password for an admin token (remote exposure only). */
+        /** Not built yet. Exchange the admin password for an admin token (remote exposure only). */
         post: operations["createAdminToken"];
         delete?: never;
         options?: never;
@@ -246,7 +246,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Whole `.ksong` bundle as an uncompressed (STORE) ZIP. */
+        /** Not built yet. Whole `.ksong` bundle as an uncompressed (STORE) ZIP. */
         get: operations["downloadBundle"];
         put?: never;
         post?: never;
@@ -265,7 +265,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Return only new/changed songs and the asset hashes the client is missing. */
+        /** Not built yet. Return only new/changed songs and the asset hashes the client is missing. */
         post: operations["diffSync"];
         delete?: never;
         options?: never;
@@ -429,8 +429,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Not built yet. The household's singer profiles. */
         get: operations["listProfiles"];
         put?: never;
+        /** Not built yet. Add a singer profile. */
         post: operations["createProfile"];
         delete?: never;
         options?: never;
@@ -458,6 +460,7 @@ export interface components {
             protocolVersion: number;
             serverVersion: string;
             capabilities: {
+                /** @description Whether lyrics come from an offline LRCLIB copy; always false, as there is none yet. */
                 lrclibMirrorReady: boolean;
                 hostPinEnabled: boolean;
             };
