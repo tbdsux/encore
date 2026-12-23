@@ -106,10 +106,10 @@ Builds the web app, copies `apps/web/dist/client` into `apps/server/web` (git-ig
 
 ```bash
 docker build -f apps/server/Dockerfile -t encore-server .
-docker run -p 8080:8080 -v encore-data:/data encore-server
+docker run -p 8080:8080 -v encore-data:/data -v ~/Music:/music -e ENCORE_LIBRARY_DIR=/music encore-server
 ```
 
-The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports. It has no ffmpeg yet, so it cannot scan a music folder.
+The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on Alpine, with the ffmpeg it scans music folders with; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports. Mount each music folder and name it in `ENCORE_LIBRARY_DIR` (`/music:/karaoke` for two). On Linux, add `--user "$(id -u):$(id -g)"` so Encore can save lyric fixes and timing into your bundles; without it, or with the folder mounted read-only (`:ro`), it only plays them.
 
 ### Desktop app (`apps/desktop`)
 

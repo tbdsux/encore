@@ -37,3 +37,17 @@ jobs:
           persist-credentials: false
       - name: Build image
         run: docker build -f apps/server/Dockerfile -t encore-server .
+      # A song made with the image's ffmpeg must reach the library, which takes its ffprobe.
+      - name: Scan a music folder
+        run: |
+          mkdir -m 777 music
+          docker run --rm -v "$PWD/music:/music" --entrypoint ffmpeg encore-server \
+            -v error -f lavfi -i sine=duration=2 /music/Song.mp3
+          docker run -d --name encore -p 8080:8080 -v "$PWD/music:/music:ro" \
+            -e ENCORE_LIBRARY_DIR=/music encore-server
+          for _ in $(seq 30); do
+            curl -s localhost:8080/api/v1/songs/search | grep '"title":"Song"' && exit 0
+            sleep 1
+          done
+          docker logs encore
+          exit 1

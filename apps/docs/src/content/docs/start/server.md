@@ -40,11 +40,11 @@ It adds Homebrew's folders to its `PATH`, so a server started by launchd or syst
 
 ```bash
 docker build -f apps/server/Dockerfile -t encore-server .
-docker run -p 8080:8080 -v encore-data:/data encore-server
+docker run -p 8080:8080 -v encore-data:/data -v ~/Music:/music -e ENCORE_LIBRARY_DIR=/music encore-server
 ```
 
-The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on distroless; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports.
+The image builds everything from source (Bun for the web app, Go for the binary) and runs it as a non-root user on Alpine, with the `ffmpeg` it scans music folders with; `--build-arg VERSION=1.2.3` sets the version `/api/v1/system/info` reports.
 
-:::caution
-The image has no ffmpeg yet, so it cannot scan a music folder.
-:::
+- **Music:** mount each music folder and name it in `ENCORE_LIBRARY_DIR`, a path list for several: `-v ~/Music:/music -v /mnt/karaoke:/karaoke -e ENCORE_LIBRARY_DIR=/music:/karaoke`.
+- **Lyric fixes:** Encore saves lyric fixes and timing into your `.ksong` bundles, and moves removed ones to `.encore-trash`. On Linux, add `--user "$(id -u):$(id -g)"` so it may; without it, or with a folder mounted read-only (`:ro`), it only plays them.
+- **Data:** the `encore-data` volume keeps the library index, covers and the audio of video songs.
