@@ -17,6 +17,7 @@ import {
   tempoRange,
   timedLines,
   usePlayback,
+  useSongKeys,
   visibleLines,
 } from './playback';
 import type { QueueItem } from './room';
@@ -243,6 +244,35 @@ describe('loadSource', () => {
 /** Whether key and tempo show as working before any song loads. */
 const canShiftUnloaded = () =>
   renderHook(() => usePlayback(undefined, () => {})).result.current.canShift;
+
+/** Presses a key on an element; false when something handled it. */
+const press = (key: string, on: Element = document.body, init: KeyboardEventInit = {}) =>
+  on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+
+test('Space plays and pauses and the arrows skip 10 s, unless a control wants the key', () => {
+  const player = { positionMs: 30_000, seek: mock((_ms: number) => {}) };
+  const toggle = mock(() => {});
+  const { unmount } = renderHook(() => useSongKeys(player, toggle));
+  document.body.innerHTML =
+    '<input /><button>Add</button><div role="dialog"><p tabindex="0">Sheet</p></div>';
+  const [field, button, sheet] = ['input', 'button', 'p'].map((s) => document.querySelector(s)!);
+
+  expect(press(' ')).toBe(false); // handled: the page doesn't scroll
+  press(' ', document.body, { repeat: true }); // held down
+  press('ArrowLeft');
+  press('ArrowRight', button);
+  expect(toggle).toHaveBeenCalledTimes(1);
+  expect(player.seek.mock.calls).toEqual([[20_000], [40_000]]);
+
+  for (const on of [field!, sheet!]) for (const key of [' ', 'ArrowLeft']) press(key, on);
+  press(' ', button); // presses the button
+  press('ArrowLeft', document.body, { metaKey: true }); // the browser's Back
+  unmount();
+  press(' ');
+  expect(toggle).toHaveBeenCalledTimes(1);
+  expect(player.seek).toHaveBeenCalledTimes(2);
+  document.body.innerHTML = '';
+});
 
 test('key and tempo are off before a song loads on an insecure page, so they never flicker on', () => {
   expect(canShiftUnloaded()).toBe(true); // no secure-context flag: not a browser

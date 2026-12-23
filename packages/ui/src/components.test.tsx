@@ -98,6 +98,21 @@ test('CoverArt shows its fallback when the cover does not load', () => {
   expect(img.getAttribute('src')).toBe(fallback);
 });
 
+test('a Slider with a hidden label keeps its name, and reads its value in words', () => {
+  render(
+    <Slider
+      label="Song position"
+      hideLabel
+      valueText={(ms) => `${ms / 1000} s`}
+      value={5000}
+      max={9000}
+    />,
+  );
+  const slider = screen.getByRole('slider', { name: 'Song position' });
+  expect(slider.getAttribute('aria-valuetext')).toBe('5 s');
+  expect(screen.queryByRole('status')).toBeNull(); // no readout
+});
+
 test('Slider and Switch take their accessible name from the label', () => {
   render(
     <>

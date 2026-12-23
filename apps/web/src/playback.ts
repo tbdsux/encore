@@ -1,6 +1,6 @@
 import { Player, type Stem, type StemUrls } from '@encore/audio-web';
 import type { Line, Lyrics, Manifest } from '@encore/protocol';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { audioUrl } from './api';
 import type { QueueItem } from './room';
@@ -189,6 +189,33 @@ export function usePlayback(source: AudioSource | undefined, onEnded: () => void
   // context, so the controls never flicker on and off (undefined outside a browser).
   const canShift = loaded?.canShift ?? globalThis.isSecureContext !== false;
   return { player: loaded, playing, error, toggle, stems, setStemGain, canShift };
+}
+
+/** How far an arrow key moves through the song. */
+const SKIP_MS = 10_000;
+
+/** Space plays and pauses, and the left and right arrows skip back and ahead, anywhere on the page. */
+export function useSongKeys(
+  player: Pick<Player, 'positionMs' | 'seek'> | undefined,
+  toggle: () => void,
+) {
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const on = event.target instanceof Element ? event.target : undefined;
+    // Fields, sliders and dialogs have their own use for these keys, and Space presses a button.
+    if (!player || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (on?.closest('input, textarea, select, [role="dialog"]')) return;
+    if (event.key === ' ') {
+      if (on?.closest('button, a, [role="button"], [role="switch"]')) return;
+      if (!event.repeat) toggle();
+    } else if (event.key === 'ArrowLeft') player.seek(player.positionMs - SKIP_MS);
+    else if (event.key === 'ArrowRight') player.seek(player.positionMs + SKIP_MS);
+    else return;
+    event.preventDefault(); // Space would scroll the page
+  });
+  useEffect(() => {
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 }
 
 /** The player's song position in ms, updated every frame. */

@@ -14,7 +14,7 @@ import {
 } from '@encore/ui';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
   lyricsQuery,
@@ -70,6 +70,7 @@ import {
   unlockAudio,
   usePlayback,
   usePosition,
+  useSongKeys,
   visibleLines,
 } from '../playback';
 import {
@@ -555,6 +556,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   const [key, setKey] = useState(item.keyShift);
   const [tempo, setTempo] = useState(1);
   const { player } = playback;
+  useSongKeys(player, playback.toggle);
   useEffect(() => player?.setKey(key), [player, key]);
   useEffect(() => player?.setTempo(tempo), [player, tempo]);
   const toast = useToast();
@@ -664,6 +666,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
               size="icon"
               className="size-12"
               aria-label={playback.playing ? 'Pause' : 'Play'}
+              aria-keyshortcuts="Space"
               disabled={!player}
               onClick={playback.toggle}
             >
@@ -941,6 +944,36 @@ const stemSliders = [
   ['instrumental', 'Instrumental'],
 ] as const;
 
+/** The song's timeline: drag it, or focus it and use the arrow keys, to move through the song. */
+const SeekBar = memo(function SeekBar({ player, ms }: { player: Player | undefined; ms: number }) {
+  // Where a drag has got to: the song moves there once the thumb is let go.
+  const [dragged, setDragged] = useState<number>();
+  const duration = player?.durationMs ?? 0;
+  const shown = dragged ?? ms;
+  return (
+    <div className="flex items-center gap-3 text-xs text-fg-muted tabular-nums">
+      <span>{formatTime(shown)}</span>
+      <Slider
+        label="Song position"
+        hideLabel
+        valueText={formatTime}
+        className="flex-1"
+        disabled={!player}
+        max={duration || 1}
+        step={1000}
+        largeStep={10_000}
+        value={shown}
+        onValueChange={(value) => setDragged(value as number)}
+        onValueCommitted={(value) => {
+          player?.seek(value as number);
+          setDragged(undefined);
+        }}
+      />
+      <span>{formatTime(duration)}</span>
+    </div>
+  );
+});
+
 /** Lyric preview and timeline; owns the clock so only this part re-renders every frame. */
 function SongProgress({
   playback,
@@ -1013,20 +1046,8 @@ function SongProgress({
           </>
         )}
       </div>
-      <div className="flex items-center gap-3 text-xs text-fg-muted tabular-nums">
-        <span>{formatTime(ms)}</span>
-        {/* The times either side say the same thing in text. */}
-        <div
-          aria-hidden="true"
-          className="h-1 flex-1 overflow-hidden rounded-full bg-fg-primary/15"
-        >
-          <div
-            className="h-full bg-accent-solid"
-            style={{ width: `${duration ? (ms / duration) * 100 : 0}%` }}
-          />
-        </div>
-        <span>{formatTime(duration)}</span>
-      </div>
+      {/* Whole seconds, so it renders once a second, not every frame. */}
+      <SeekBar player={playback.player} ms={Math.floor(ms / 1000) * 1000} />
     </div>
   );
 }

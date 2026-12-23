@@ -44,6 +44,7 @@ Pictures are jpg, png or webp files. A song without one gets a gradient of its o
 
 ## Playing
 
+- **Move through the song:** drag the timeline, or press the left and right arrow keys to skip 10 seconds. Space plays and pauses.
 - **Screen:** it stays on while a song plays. In a browser that needs a secure connection: see [LAN playback and HTTPS](/guides/lan-https/).
 
 ## Lyrics

@@ -26,7 +26,7 @@ Put `data-theme="stage"` on the Stage display's root for the OLED true-black var
 | Export                                                    | Notes                                                                                                            |
 | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
 | `Button`                                                  | `variant`: primary, secondary, ghost, danger; `size`: sm, md, lg (48px), icon                                    |
-| `Slider`                                                  | Key, tempo, stem gain; `label` is required and the value shows beside it                                         |
+| `Slider`                                                  | `label` is required and the value shows beside it; `hideLabel` and `valueText` suit a timeline                   |
 | `Switch`                                                  | `label` is required                                                                                              |
 | `Tabs`, `TabsList`, `Tab`, `TabsPanel`                    | Pill tab bar with a sliding indicator                                                                            |
 | `Dialog`, `DialogTrigger`, `DialogContent`, `DialogClose` | `DialogContent` requires a `title`                                                                               |
