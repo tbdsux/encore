@@ -13,6 +13,7 @@ import {
   type QueueItem,
   type RoomHandle,
   type RoomSnapshot,
+  singers,
   usePlaybackPosition,
   useRoom,
 } from '../room';
@@ -50,7 +51,9 @@ function Waiting({ room }: { room: RoomHandle }) {
         {room.room ? (
           <>
             <p className="font-display text-4xl font-heavy">
-              {next ? `${next.title}, ${next.singerName}, is up next` : 'Scan to pick a song'}
+              {next
+                ? `${next.title}, ${singers(room.state, next)}, is up next`
+                : 'Scan to pick a song'}
             </p>
             <JoinCode room={room} large />
           </>
@@ -114,7 +117,7 @@ function Singing({
       <p className="absolute top-8 right-10 grid justify-items-end text-right">
         <span className="font-display text-xl font-bold">{item.title}</span>
         {item.artist && <span className="text-md text-fg-secondary">{item.artist}</span>}
-        <span className="text-md text-fg-secondary">{item.singerName} singing</span>
+        <span className="text-md text-fg-secondary">{singers(state, item)} singing</span>
       </p>
 
       <div
@@ -149,7 +152,7 @@ function Singing({
             <span className="grid">
               <span className="text-sm text-fg-secondary">Up next</span>
               <span className="text-lg font-semibold">
-                {next.title}, {next.singerName}
+                {next.title}, {singers(state, next)}
               </span>
             </span>
           </p>

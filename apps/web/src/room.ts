@@ -36,8 +36,9 @@ export type QueueItem = {
   vocalPreset: 'full_backing' | 'guide_vocals' | 'acapella';
 };
 
-/** A request to queue (`queue.add`): a library song. */
-export type QueueAdd = { songId: string };
+/** A request to queue (`queue.add`): a library song, and how its guest wants to sing it. */
+export type QueueAdd = Pick<QueueItem, 'songId'> &
+  Partial<Pick<QueueItem, 'keyShift' | 'vocalPreset' | 'duetPartnerId'>>;
 
 export type PlaybackState = {
   status: 'idle' | 'loading' | 'playing' | 'paused';
@@ -95,6 +96,13 @@ export function playbackPosition(state: PlaybackState, at: number, now: number):
 /** A guest by id, for their avatar. */
 export const guestById = (state: RoomSnapshot | undefined, id: string) =>
   state?.guests.find((guest) => guest.id === id);
+
+/** Who sings a request, with the duet partner its guest picked; guest `me` reads as "You". */
+export function singers(state: RoomSnapshot | undefined, item: QueueItem, me?: string): string {
+  const singer = me !== undefined && item.guestId === me ? 'You' : item.singerName;
+  const partner = item.duetPartnerId && guestById(state, item.duetPartnerId);
+  return partner ? `${singer} & ${partner.id === me ? 'you' : partner.nickname}` : singer;
+}
 
 const SESSION_KEYS = { host: 'encore:room-host', guest: 'encore:room-guest' } as const;
 

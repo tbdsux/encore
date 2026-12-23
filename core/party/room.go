@@ -442,7 +442,7 @@ func (h *Hub) requested(ctx context.Context, g Guest, a QueueAdd) (QueueItem, bo
 		!slices.Contains([]string{"full_backing", "guide_vocals", "acapella"}, item.VocalPreset) {
 		return item, false
 	}
-	if _, ok := h.guest(a.DuetPartnerID); ok {
+	if _, ok := h.guest(a.DuetPartnerID); ok && a.DuetPartnerID != g.ID {
 		item.DuetPartnerID = a.DuetPartnerID
 	}
 	if h.Song == nil || a.SongID == "" {

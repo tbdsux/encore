@@ -135,6 +135,15 @@ func TestPermissions(t *testing.T) {
 		last.SingerName != "Ben & Cleo" || last.KeyShift != -2 || last.VocalPreset != "full_backing" || last.GuestID != ben.GuestID {
 		t.Errorf("duet item = %+v", last)
 	}
+	// A guest sings with another guest, not with themself or someone unknown.
+	for partner, want := range map[string]string{ada.GuestID: ada.GuestID, ben.GuestID: "", "g99": ""} {
+		if !h.add(ctx, guest(ben), QueueAdd{SongID: "s3", DuetPartnerID: partner, VocalPreset: "guide_vocals"}) {
+			t.Fatalf("a duet with %s refused", partner)
+		}
+		if last := h.room.queue[len(h.room.queue)-1]; last.DuetPartnerID != want || last.VocalPreset != "guide_vocals" {
+			t.Errorf("Ben's duet with %s = %+v, want partner %q", partner, last, want)
+		}
+	}
 }
 
 func TestJoinAndSettings(t *testing.T) {

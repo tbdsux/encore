@@ -53,6 +53,13 @@ export const PlusIcon = (p: IconProps) => (
     <path d="M12 5v14M5 12h14" />
   </Glyph>
 );
+export const TuneIcon = (p: IconProps) => (
+  <Glyph {...p}>
+    <path d="M4 8h9M19 8h1M4 16h1M11 16h9" />
+    <circle cx="16" cy="8" r="2.5" />
+    <circle cx="8" cy="16" r="2.5" />
+  </Glyph>
+);
 export const RemoveIcon = (p: IconProps) => (
   <Glyph {...p}>
     <path d="M6 6l12 12M18 6 6 18" />

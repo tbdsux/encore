@@ -17,6 +17,12 @@ Its screen stays on as long as the Stage is open. In a TV's browser that needs a
 
 Guests scan the code (or open **Guest remote**'s address), pick a name and an avatar, search the library and queue songs; no account. Songs on an unplugged drive show dimmed and can't be queued. They can remove their own requests, and the host any. A phone that wakes from its lock screen reconnects by itself.
 
+A tap on a song queues it as it is. Its options button sets how to sing it first, for that request alone:
+
+- **Key:** up to 12 semitones up or down.
+- **Vocals**, on a song with stems: as the host has them, **Guide vocals** (the lead sings along quietly) or **Vocals only**.
+- **Sing with:** a duet partner among the room's guests. The Stage and the queue name you both; it counts as your turn, not theirs.
+
 The QR code names this computer's address on the LAN, with the port the Controller was opened on. The desktop app serves phones on port 8080 of every interface (another free port when that one is taken).
 
 :::tip

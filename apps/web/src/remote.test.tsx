@@ -135,7 +135,7 @@ test('a guest joins with a name and an avatar, then queues a song from the libra
     },
   ]);
 
-  fireEvent.click(await screen.findByRole('button', { name: /Gold Record Summer/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Gold Record Summer.*add to queue$/ }));
   expect(socket.sent).toEqual([{ type: 'queue.add', payload: { songId: 'mock-4' } }]);
 });
 
@@ -177,6 +177,49 @@ test('the queue shows everyone’s requests, and a guest removes only their own'
   expect(queue.queryByRole('button', { name: 'Remove Second Verse' })).toBeNull();
   fireEvent.click(queue.getByRole('button', { name: 'Remove Velvet Hour' }));
   expect(socket.sent).toEqual([{ type: 'queue.remove', payload: { queueItemId: 'q2' } }]);
+});
+
+test('a guest picks the key, vocals and duet partner before queueing a song', async () => {
+  localStorage.setItem(
+    'encore.guest',
+    JSON.stringify({ nickname: 'Dana', avatar: { emoji: '🐸', color: '#5fd38d' } }),
+  );
+  renderRemote();
+  const socket = await joined();
+  fireEvent.click(await screen.findByRole('button', { name: 'Options for Gold Record Summer' }));
+  const sheet = within(await screen.findByRole('dialog', { name: 'Gold Record Summer' }));
+  const partner = sheet.getByRole('combobox', { name: 'Sing with' });
+  expect([...partner.children].map((option) => option.textContent)).toEqual([
+    'Just me',
+    '🎤 Host',
+    '🐙 Ben',
+  ]);
+  fireEvent.change(partner, { target: { value: 'g3' } });
+  fireEvent.change(sheet.getByRole('combobox', { name: 'Vocals' }), {
+    target: { value: 'guide_vocals' },
+  });
+  fireEvent.change(sheet.getByRole('slider', { name: 'Key' }), { target: { value: '-2' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Add to queue' }));
+  expect(socket.sent).toEqual([
+    {
+      type: 'queue.add',
+      payload: {
+        songId: 'mock-4',
+        keyShift: -2,
+        vocalPreset: 'guide_vocals',
+        duetPartnerId: 'g3',
+      },
+    },
+  ]);
+  // The toast is a dialog too. A boolean: a failed check on an element prints the whole page.
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Gold Record Summer' }) === null).toBe(true),
+  );
+
+  // A song without stems has no vocals to set.
+  fireEvent.click(screen.getByRole('button', { name: 'Options for Slow Dance Static' }));
+  const plain = within(await screen.findByRole('dialog', { name: 'Slow Dance Static' }));
+  expect(plain.queryByRole('combobox', { name: 'Vocals' })).toBeNull();
 });
 
 /** What openapi-fetch resolves with for a problem answer. */

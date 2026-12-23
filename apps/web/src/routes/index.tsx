@@ -86,6 +86,7 @@ import {
   type QueueAdd,
   type QueueItem,
   type RoomHandle,
+  singers,
   updateRoomSettings,
   usePublishPlayback,
   useRoom,
@@ -522,7 +523,7 @@ function NowPlaying({ item, score, ...props }: NowPlayingProps) {
       >
         <p className="flex items-center gap-2 text-fg-secondary">
           {singer && <Avatar guest={singer} className="size-6 text-sm" />}
-          {item.singerName} sang {item.title}
+          {singers(props.room.state, item)} sang {item.title}
         </p>
         <output aria-live="polite" className="grid">
           <span className="font-display text-5xl font-heavy tabular-nums">
@@ -667,7 +668,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
             {item.artist && <p className="text-lg text-fg-secondary">{item.artist}</p>}
             <p className="flex items-center gap-2 text-sm text-fg-secondary">
               {singer && <Avatar guest={singer} className="size-6 text-sm" />}
-              {item.singerName} singing
+              {singers(room.state, item)} singing
             </p>
           </div>
           <SongProgress
@@ -1114,6 +1115,10 @@ function Queue({
         <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {items.map((item, index) => {
             const guest = guestById(room.state, item.guestId);
+            const wishes = [
+              item.keyShift !== 0 && `Key ${item.keyShift > 0 ? '+' : ''}${item.keyShift}`,
+              VOCAL_PRESETS[item.vocalPreset]?.label,
+            ].filter(Boolean);
             return (
               <li key={item.id} className="flex items-center gap-3 rounded-md p-2">
                 <span className="w-4 text-center text-sm text-fg-muted tabular-nums">
@@ -1123,15 +1128,11 @@ function Queue({
                   <span className="truncate font-semibold">{item.title}</span>
                   <span className="flex items-center gap-1.5 truncate text-sm text-fg-secondary">
                     {guest && <Avatar guest={guest} className="size-5 text-xs" />}
-                    <span className="truncate">
-                      {item.singerName}
-                      {item.keyShift !== 0 && (
-                        <span className="text-fg-muted tabular-nums">
-                          {`, key ${item.keyShift > 0 ? '+' : ''}${item.keyShift}`}
-                        </span>
-                      )}
-                    </span>
+                    <span className="truncate">{singers(room.state, item)}</span>
                   </span>
+                  {wishes.length > 0 && (
+                    <span className="text-xs text-fg-muted tabular-nums">{wishes.join(', ')}</span>
+                  )}
                 </div>
                 <Tooltip content="Remove from queue">
                   <Button

@@ -9,24 +9,30 @@ import {
   DiscArt,
   focusRing,
   Sheet,
+  SheetClose,
   SheetContent,
   SheetTrigger,
+  Slider,
   useToast,
 } from '@encore/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import { enterHostPin, songSearchQuery } from '../api';
 import { Avatar, songCover } from '../components';
 import { HostPinForm } from '../host';
-import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon } from '../icons';
+import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon, TuneIcon } from '../icons';
+import { VOCAL_PRESETS } from '../mix';
 import {
   becomeHost,
+  type Guest,
   guestById,
   type Profile,
+  type QueueAdd,
   type QueueItem,
   type RoomHandle,
+  singers,
   useRoom,
 } from '../room';
 
@@ -160,10 +166,12 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   const isHost = guestById(state, me ?? '')?.deviceRole === 'host';
   const queue = state?.queue ?? [];
   const current = state?.current;
+  const singing = current && singers(state, current, me);
   const [hosting, setHosting] = useState(false);
+  const partners = (state?.guests ?? []).filter((guest) => guest.id !== me);
 
-  const add = (song: Manifest) => {
-    if (!room.send('queue.add', { songId: song.id })) {
+  const add = (song: Manifest, options?: Omit<QueueAdd, 'songId'>) => {
+    if (!room.send('queue.add', { songId: song.id, ...options })) {
       toast.add({ title: 'Reconnecting to the party…', description: 'Try again in a moment.' });
       return;
     }
@@ -258,6 +266,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
                 <SongTile
                   song={song}
                   offline={search.data?.offline.includes(song.id) ?? false}
+                  partners={partners}
                   onAdd={add}
                 />
               </li>
@@ -283,7 +292,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
               <p className="grid min-w-0 flex-1">
                 <span className="truncate font-semibold">{current.title}</span>
                 <span className="truncate text-sm text-fg-secondary">
-                  {current.guestId === me ? 'You’re' : `${current.singerName}`} singing
+                  {singing === 'You' ? 'You’re' : singing} singing
                 </span>
               </p>
             </>
@@ -322,56 +331,173 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
   );
 }
 
-/** A song to queue; one whose drive is not connected is dimmed and can't be. */
+/**
+ * A song to queue: a tap adds it as it is, and its options button says how to sing it first. One
+ * whose drive is not connected is dimmed and can't be queued.
+ */
 function SongTile({
   song,
   offline,
+  partners,
   onAdd,
 }: {
   song: Manifest;
   offline: boolean;
-  onAdd: (song: Manifest) => void;
+  /** The guests to sing it with. */
+  partners: Guest[];
+  onAdd: (song: Manifest, options?: Omit<QueueAdd, 'songId'>) => void;
 }) {
   return (
-    <button
-      type="button"
-      disabled={offline}
-      onClick={() => onAdd(song)}
-      className={cn(
-        'relative block aspect-square w-full overflow-hidden rounded-lg text-left transition-[scale] duration-(--encore-duration-fast) active:scale-97 disabled:opacity-50 disabled:active:scale-100',
-        focusRing,
-      )}
-    >
-      <CoverArt {...songCover(song.id)} className="absolute inset-0 size-full" />
-      <span className="absolute inset-0 bg-linear-to-t from-surface-base/90 via-surface-base/20 to-transparent" />
+    <div className="relative">
+      <button
+        type="button"
+        disabled={offline}
+        onClick={() => onAdd(song)}
+        className={cn(
+          'relative block aspect-square w-full overflow-hidden rounded-lg text-left transition-[scale] duration-(--encore-duration-fast) active:scale-97 disabled:opacity-50 disabled:active:scale-100',
+          focusRing,
+        )}
+      >
+        <CoverArt {...songCover(song.id)} className="absolute inset-0 size-full" />
+        <span className="absolute inset-0 bg-linear-to-t from-surface-base/90 via-surface-base/20 to-transparent" />
+        {!offline && song.capabilities.hasThreeStems && (
+          <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
+            Stems ready
+          </span>
+        )}
+        <span className="absolute inset-x-3 bottom-3 grid">
+          <span className="font-display text-lg leading-tight font-bold text-balance">
+            {song.title}
+          </span>
+          <span className="flex items-center gap-2 text-sm text-fg-secondary">
+            <span className="min-w-0 flex-1 truncate">{song.artist}</span>
+            {!offline && (
+              <span
+                aria-hidden="true"
+                className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-solid text-fg-on-accent"
+              >
+                <PlusIcon className="size-4" />
+              </span>
+            )}
+          </span>
+        </span>
+        {offline ? (
+          // Last in the button, so its name ends with it; drawn top left.
+          <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
+            <span className="sr-only">, </span>Drive not connected
+          </span>
+        ) : (
+          <span className="sr-only">, add to queue</span>
+        )}
+      </button>
       {!offline && (
-        <span
-          aria-hidden="true"
-          className="absolute top-2 right-2 grid size-9 place-items-center rounded-full bg-accent-solid text-fg-on-accent"
+        <Sheet>
+          <SheetTrigger
+            render={
+              <Button
+                size="icon"
+                variant="ghost"
+                className="absolute top-0 right-0 size-touch text-fg-primary"
+                aria-label={`Options for ${song.title}`}
+              />
+            }
+          >
+            <span className="grid size-9 place-items-center rounded-full bg-surface-base/70 backdrop-blur-sm">
+              <TuneIcon />
+            </span>
+          </SheetTrigger>
+          <SheetContent title={song.title} description={song.artist}>
+            <SongOptions
+              song={song}
+              partners={partners}
+              onAdd={(options) => onAdd(song, options)}
+            />
+          </SheetContent>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+/** How to sing a song (plan §7.2): its key, vocals and duet partner, then into the queue. */
+function SongOptions({
+  song,
+  partners,
+  onAdd,
+}: {
+  song: Manifest;
+  partners: Guest[];
+  onAdd: (options: Omit<QueueAdd, 'songId'>) => void;
+}) {
+  const [keyShift, setKeyShift] = useState(0);
+  const [vocals, setVocals] = useState('');
+  const [partner, setPartner] = useState('');
+  const { hasThreeStems, hasTwoStems } = song.capabilities;
+  return (
+    <div className="grid gap-5">
+      <Slider
+        label="Key"
+        min={-12}
+        max={12}
+        value={keyShift}
+        onValueChange={(value) => setKeyShift(value as number)}
+        format={{ signDisplay: 'exceptZero' }}
+      />
+      {(hasThreeStems || hasTwoStems) && (
+        <Choice label="Vocals" value={vocals} onChange={(event) => setVocals(event.target.value)}>
+          <option value="">As the host has them</option>
+          {Object.entries(VOCAL_PRESETS).map(([preset, { label }]) => (
+            <option key={preset} value={preset}>
+              {label}
+            </option>
+          ))}
+        </Choice>
+      )}
+      {partners.length > 0 && (
+        <Choice
+          label="Sing with"
+          value={partner}
+          onChange={(event) => setPartner(event.target.value)}
         >
-          <PlusIcon />
-        </span>
+          <option value="">Just me</option>
+          {partners.map(({ id, nickname, avatar }) => (
+            <option key={id} value={id}>
+              {avatar.emoji} {nickname}
+            </option>
+          ))}
+        </Choice>
       )}
-      {!offline && song.capabilities.hasThreeStems && (
-        <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
-          Stems ready
-        </span>
-      )}
-      <span className="absolute inset-x-3 bottom-3 grid">
-        <span className="font-display text-lg leading-tight font-bold text-balance">
-          {song.title}
-        </span>
-        <span className="truncate text-sm text-fg-secondary">{song.artist}</span>
+      <SheetClose
+        render={<Button size="lg" />}
+        onClick={() =>
+          onAdd({
+            ...(keyShift !== 0 && { keyShift }),
+            ...(vocals && { vocalPreset: vocals as QueueItem['vocalPreset'] }),
+            ...(partner && { duetPartnerId: partner }),
+          })
+        }
+      >
+        Add to queue
+      </SheetClose>
+    </div>
+  );
+}
+
+/** A labelled pick of one: the phone's own picker, which suits a thumb. */
+function Choice({ label, ...props }: { label: string } & ComponentProps<'select'>) {
+  return (
+    <label className="grid gap-2">
+      <span className="text-sm text-fg-secondary">{label}</span>
+      {/* The border is the box's, not the picker's, whose arrow ignores padding. */}
+      <span
+        className={cn(
+          'rounded-sm border border-line-strong bg-surface-sunken px-4',
+          'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus',
+        )}
+      >
+        <select className="h-touch w-full bg-surface-sunken text-lg outline-none" {...props} />
       </span>
-      {offline ? (
-        // Last in the button, so its name ends with it; drawn top left.
-        <span className="absolute top-3 left-3 rounded-xs bg-surface-base/70 px-1.5 py-0.5 text-xs font-semibold backdrop-blur-sm">
-          <span className="sr-only">, </span>Drive not connected
-        </span>
-      ) : (
-        <span className="sr-only">, add to queue</span>
-      )}
-    </button>
+    </label>
   );
 }
 
@@ -386,13 +512,14 @@ function QueueList({
   isHost: boolean;
   onRemove: (item: QueueItem) => void;
 }) {
+  const me = room.session?.guestId;
   if (items.length === 0) {
     return <p className="text-fg-secondary">Nothing queued yet. Tap a song to sing it next.</p>;
   }
   return (
     <ol className="grid gap-1">
       {items.map((item, index) => {
-        const mine = item.guestId === room.session?.guestId;
+        const mine = item.guestId === me;
         const guest = guestById(room.state, item.guestId);
         return (
           <li key={item.id} className="flex min-h-touch items-center gap-3">
@@ -401,7 +528,7 @@ function QueueList({
             <p className="grid min-w-0 flex-1">
               <span className="truncate font-semibold">{item.title}</span>
               <span className="truncate text-sm text-fg-secondary">
-                {mine ? 'You' : item.singerName}
+                {singers(room.state, item, me)}
               </span>
             </p>
             {/* Guests may remove only their own requests; a host, anyone's (plan §13.2). */}

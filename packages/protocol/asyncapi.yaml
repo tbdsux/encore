@@ -328,7 +328,12 @@ components:
     SingerSlot: { enum: [A, B] }
     SfxId: { enum: [applause, airhorn, drumroll, cheer] }
     KeyShift: { type: integer, minimum: -12, maximum: 12, description: 'Semitones.' }
-    VocalPreset: { enum: [full_backing, guide_vocals, acapella] }
+    VocalPreset:
+      description: |
+        The vocals a guest wants on a song split into stems, for that song alone. `guide_vocals`: the
+        lead sings along quietly. `acapella`: no instrumental. `full_backing`, the default: the
+        levels the host has set.
+      enum: [full_backing, guide_vocals, acapella]
 
     GuestProfile:
       type: object
@@ -356,7 +361,9 @@ components:
       properties:
         songId: { type: string }
         singerName: { type: string, minLength: 1 }
-        duetPartnerId: { type: string, description: 'Guest id of the duet partner.' }
+        duetPartnerId:
+          type: string
+          description: Guest id of the duet partner, another guest of the room; else it is left out.
         keyShift: { $ref: '#/components/schemas/KeyShift' }
         vocalPreset: { $ref: '#/components/schemas/VocalPreset' }
 
