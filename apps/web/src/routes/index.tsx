@@ -302,6 +302,13 @@ function Library({
         </div>
         {server && <FilterPills filter={filter} onChange={setFilter} />}
       </div>
+      {server && !server.capabilities.ffmpegFound && (
+        <p className="mx-4 my-2 rounded-md border border-warning p-3 text-sm">
+          {withCode(
+            'Encore needs ffmpeg to read your music. Install it on the computer Encore runs on (on a Mac, `brew install ffmpeg`), and your songs show up by themselves.',
+          )}
+        </p>
+      )}
       {songs.length > 0 ? (
         <SongList songs={songs} offline={local.data?.offline ?? []} onAdd={addSong} />
       ) : (
@@ -313,7 +320,9 @@ function Library({
                 ? 'No songs match these filters.'
                 : local.isPending
                   ? 'Loading your library…'
-                  : 'Your library is empty. Add the folder your music is in.'}
+                  : server?.capabilities.ffmpegFound === false
+                    ? 'No songs yet.'
+                    : 'Your library is empty. Add the folder your music is in.'}
           </p>
           {!query && !filtered && !local.isPending && <AddFolder />}
         </div>

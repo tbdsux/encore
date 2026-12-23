@@ -573,12 +573,15 @@ components:
         capabilities:
           type: object
           additionalProperties: false
-          required: [lrclibMirrorReady, hostPinEnabled]
+          required: [lrclibMirrorReady, hostPinEnabled, ffmpegFound]
           properties:
             lrclibMirrorReady:
               type: boolean
               description: Whether lyrics come from an offline LRCLIB copy; always false, as there is none yet.
             hostPinEnabled: { type: boolean }
+            ffmpegFound:
+              type: boolean
+              description: Whether the hub finds ffmpeg, without which it reads no songs.
 
     HostPinRequest:
       type: object

@@ -53,6 +53,8 @@ const bundle = (id: string, title: string, alignment = { lines: 68, aligned: 53 
   alignment,
 });
 
+/** Whether the server has ffmpeg. */
+let ffmpegFound = true;
 /** What `GET /songs/search` answers. */
 let found: { songs: Manifest[]; offline: string[] };
 const realWebSocket = globalThis.WebSocket;
@@ -65,12 +67,19 @@ class FakeAudioContext {
 
 beforeEach(() => {
   FakeSocket.all = [];
+  ffmpegFound = true;
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
   Object.assign(globalThis, { AudioContext: FakeAudioContext });
   const info = {
     protocolVersion: PROTOCOL_VERSION,
     serverVersion: '0.1.0',
-    capabilities: { lrclibMirrorReady: true, hostPinEnabled: false },
+    capabilities: {
+      lrclibMirrorReady: true,
+      hostPinEnabled: false,
+      get ffmpegFound() {
+        return ffmpegFound; // as the test set it
+      },
+    },
   };
   const get = spyOn(api, 'GET').mockImplementation((async (path: string) => {
     if (path === '/system/info') return { data: info, response: new Response() };
@@ -148,6 +157,15 @@ test('an empty library asks for the folder the music is in', async () => {
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Add folder' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Music folders' })).toBeTruthy();
+});
+
+test('without ffmpeg the library says what is missing, not that it is empty', async () => {
+  found = { songs: [], offline: [] };
+  ffmpegFound = false;
+  await renderController();
+  const notice = await screen.findByText(/needs ffmpeg to read your music/);
+  expect(notice.textContent).toContain('brew install ffmpeg');
+  expect(screen.queryByText(/Your library is empty/)).toBeNull();
 });
 
 /** A request in the queue, by the host's guest. */

@@ -463,6 +463,8 @@ export interface components {
                 /** @description Whether lyrics come from an offline LRCLIB copy; always false, as there is none yet. */
                 lrclibMirrorReady: boolean;
                 hostPinEnabled: boolean;
+                /** @description Whether the hub finds ffmpeg, without which it reads no songs. */
+                ffmpegFound: boolean;
             };
         };
         /** @description The PIN; none to renew the host token sent as the bearer token. */

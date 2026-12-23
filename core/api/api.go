@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"os/exec"
 
 	"github.com/encore-karaoke/encore/core/library"
 	"github.com/encore-karaoke/encore/core/lyrics"
@@ -47,6 +48,9 @@ type SystemInfo struct {
 type Capabilities struct {
 	LrclibMirrorReady bool `json:"lrclibMirrorReady"`
 	HostPinEnabled    bool `json:"hostPinEnabled"`
+	// FfmpegFound is whether the scan can read songs; looked up each time, so installing ffmpeg
+	// shows without a restart.
+	FfmpegFound bool `json:"ffmpegFound"`
 }
 
 // New returns the handler for /api/v1, /ws and, when opts.Web is set, the web app.
@@ -56,6 +60,8 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/v1/system/info", func(w http.ResponseWriter, _ *http.Request) {
 		info := SystemInfo{ProtocolVersion: ProtocolVersion, ServerVersion: opts.Version}
 		info.Capabilities.HostPinEnabled = hub.PINEnabled()
+		_, err := exec.LookPath("ffprobe") // it comes with ffmpeg
+		info.Capabilities.FfmpegFound = err == nil
 		writeJSON(w, http.StatusOK, "application/json", info)
 	})
 	songRoutes(mux, opts)

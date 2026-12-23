@@ -29,7 +29,7 @@ const clientAnswering = (fetch: () => Promise<Response>) =>
 const info: SystemInfo = {
   protocolVersion: PROTOCOL_VERSION,
   serverVersion: '0.1.0',
-  capabilities: { lrclibMirrorReady: true, hostPinEnabled: false },
+  capabilities: { lrclibMirrorReady: true, hostPinEnabled: false, ffmpegFound: true },
 };
 
 test('returns the server info when the Go core answers', async () => {

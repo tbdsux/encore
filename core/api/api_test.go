@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -40,8 +41,13 @@ func TestSystemInfo(t *testing.T) {
 		t.Errorf("body = %v", body)
 	}
 	caps, _ := body["capabilities"].(map[string]any)
-	if len(caps) != 2 || caps["lrclibMirrorReady"] != false || caps["hostPinEnabled"] != false {
-		t.Errorf("capabilities = %v, want lrclibMirrorReady and hostPinEnabled, both false", caps)
+	_, err := exec.LookPath("ffprobe")
+	if len(caps) != 3 || caps["lrclibMirrorReady"] != false || caps["hostPinEnabled"] != false || caps["ffmpegFound"] != (err == nil) {
+		t.Errorf("capabilities = %v, want lrclibMirrorReady and hostPinEnabled false, ffmpegFound %v", caps, err == nil)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if rec := get(t, New(Options{}), "/api/v1/system/info"); !strings.Contains(rec.Body.String(), `"ffmpegFound":false`) {
+		t.Errorf("without ffmpeg: %s", rec.Body)
 	}
 }
 
