@@ -1,11 +1,14 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/docs/src/assets/logo-dark.svg">
-    <img src="apps/docs/src/assets/logo-light.svg" alt="" width="96" height="96">
-  </picture>
-</p>
+<h1 align="center">
+  <img src=".github/banner.svg" alt="Encore: self-hosted karaoke for the living room" width="100%">
+</h1>
 
-# Encore
+<p align="center">
+  <a href="https://github.com/tbdsux/encore/releases">Releases</a> ·
+  <a href="apps/docs/src/content/docs/start/quick-start.md">Quick start</a> ·
+  <a href="apps/docs/src/content/docs">Docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="LICENSE">MIT license</a>
+</p>
 
 A self-hosted, open-source karaoke ecosystem: one pure-Go core, one web UI, and native apps for phones and TVs, all playing an open `.ksong` song format.
 
