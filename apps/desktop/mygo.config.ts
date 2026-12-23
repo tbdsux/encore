@@ -4,10 +4,12 @@ import { defineConfig } from 'mygo-cli';
 export default defineConfig({
   name: 'Encore',
   slug: 'encore',
-  // Placeholder until the project has a GitHub organization (as the Go module paths).
-  identifier: 'io.github.encore-karaoke.encore',
+  // macOS keys permissions and the page's storage on it: keep it once released.
+  identifier: 'io.github.tbdsux.encore',
   version: '0.1.0',
   license: 'MIT',
+  copyright: '© 2026 Joshue Abance',
+  icon: 'icon.png', // drawn from icon.svg, on Apple's icon grid
   devUrl: 'http://localhost:3000',
   devCommand: 'bun run --cwd ../web dev',
   // No frontendDist: main.go embeds the web build itself and serves it with the core API on
@@ -16,4 +18,13 @@ export default defineConfig({
   buildCommand: 'bun run embed-web',
   bindings: '../web/src/mygo.gen.ts',
   out: 'build',
+  macos: {
+    minimumSystemVersion: '13.0', // Go 1.27's own
+    infoPlist: {
+      LSApplicationCategoryType: 'public.app-category.music',
+      NSMicrophoneUsageDescription:
+        'Encore listens to your singing to score it. It never records it or plays it back.',
+    },
+    entitlements: 'entitlements.plist',
+  },
 });
