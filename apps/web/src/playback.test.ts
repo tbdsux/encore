@@ -243,7 +243,8 @@ describe('loadSource', () => {
 
 /** Whether key and tempo show as working before any song loads. */
 const canShiftUnloaded = () =>
-  renderHook(() => usePlayback(undefined, () => {})).result.current.canShift;
+  renderHook(() => usePlayback(undefined, () => {}, { instrumental: 1, backing: 1, lead: 1 }))
+    .result.current.canShift;
 
 /** Presses a key on an element; false when something handled it. */
 const press = (key: string, on: Element = document.body, init: KeyboardEventInit = {}) =>

@@ -51,6 +51,14 @@ import {
   ScreenIcon,
   SearchIcon,
 } from '../icons';
+import {
+  saveSongMix,
+  saveStemLevel,
+  songMix,
+  type SongMix,
+  stemLevels,
+  VOCAL_PRESETS,
+} from '../mix';
 import { searchLibrary } from '../mock';
 import { useKeepAwake, usePlatform } from '../platform';
 import {
@@ -535,7 +543,7 @@ function NowPlaying({ item, score, ...props }: NowPlayingProps) {
       </section>
     );
   }
-  // Keyed by song, so each one loads fresh and key and tempo reset.
+  // Keyed by song, so each one loads fresh, at its own key and tempo.
   return <Playing key={item.id} item={item} {...props} />;
 }
 
@@ -546,15 +554,22 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   const waiting = !isFetchedAfterMount;
   // The score is set up below, from the player: the song's end reads it through this ref.
   const points = useRef<() => number | undefined>(undefined);
-  const playback = usePlayback(waiting ? undefined : audioSource(item, song), () =>
-    onEnded(points.current?.()),
+  const [levels] = useState(() => stemLevels(item));
+  const playback = usePlayback(
+    waiting ? undefined : audioSource(item, song),
+    () => onEnded(points.current?.()),
+    levels,
   );
   useKeepAwake(playback.playing);
   const { data: lyrics } = useQuery(lyricsQuery(item));
   const { data: pitch } = useQuery(pitchQuery(item));
   const split = song?.capabilities.hasThreeStems || song?.capabilities.hasTwoStems;
-  const [key, setKey] = useState(item.keyShift);
-  const [tempo, setTempo] = useState(1);
+  const [{ key, tempo }, setMix] = useState(() => songMix(item));
+  const mix = (change: Partial<SongMix>) => {
+    setMix((last) => ({ ...last, ...change }));
+    saveSongMix(item.songId, change);
+  };
+  const preset = VOCAL_PRESETS[item.vocalPreset];
   const { player } = playback;
   useSongKeys(player, playback.toggle);
   useEffect(() => player?.setKey(key), [player, key]);
@@ -715,7 +730,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
           min={-12}
           max={12}
           value={key}
-          onValueChange={(value) => setKey(value as number)}
+          onValueChange={(value) => mix({ key: value as number })}
           format={{ signDisplay: 'exceptZero' }}
         />
         <Slider
@@ -725,7 +740,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
           {...tempoRange}
           step={0.05}
           value={tempo}
-          onValueChange={(value) => setTempo(value as number)}
+          onValueChange={(value) => mix({ tempo: value as number })}
           format={{ style: 'percent' }}
         />
         {!playback.canShift && (
@@ -755,10 +770,18 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
             label={label}
             disabled={playback.stems[stem] === undefined}
             value={playback.stems[stem] ?? 1}
-            onValueChange={(value) => playback.setStemGain(stem, value as number)}
+            onValueChange={(value) => {
+              playback.setStemGain(stem, value as number);
+              saveStemLevel(item, stem, value as number);
+            }}
             {...gain}
           />
         ))}
+        {preset && Object.keys(playback.stems).length > 0 && (
+          <p className="col-span-full text-sm text-fg-muted">
+            {item.singerName} asked for “{preset.label}”: these levels are for this song only.
+          </p>
+        )}
         {Object.keys(playback.stems).length === 0 && split && player && (
           <p className="col-span-full text-sm text-fg-muted">
             The stems did not load; playing the original mix.

@@ -122,7 +122,7 @@ export type Playback = {
   toggle: () => void;
   /** The loaded song's stems and their levels, 0–1; empty for a one-track song. */
   stems: Partial<Record<Stem, number>>;
-  /** Sets a stem's level; it carries over to the next stem songs. */
+  /** Sets a stem's level, for this song. */
   setStemGain: (stem: Stem, gain: number) => void;
   /** Whether key and tempo work: false on a page that is not a secure context (plain HTTP). */
   canShift: boolean;
@@ -130,19 +130,23 @@ export type Playback = {
 
 /**
  * Loads and plays `source` once per mount (key the component by song): `undefined` waits for it,
- * and later changes are ignored, so a song split into stems while it plays keeps going. `onEnded`
- * runs when the song finishes.
+ * and later changes are ignored, so a song split into stems while it plays keeps going. Its stems
+ * start at `levels`. `onEnded` runs when the song finishes.
  */
-export function usePlayback(source: AudioSource | undefined, onEnded: () => void): Playback {
+export function usePlayback(
+  source: AudioSource | undefined,
+  onEnded: () => void,
+  levels: Record<Stem, number>,
+): Playback {
   const [loaded, setLoaded] = useState<Player>();
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string>();
   const [stems, setStems] = useState<Playback['stems']>({});
   const [chosen, setChosen] = useState(source);
   if (chosen === undefined && source !== undefined) setChosen(source);
-  const ended = useRef(onEnded);
+  const latest = useRef({ onEnded, levels });
   useEffect(() => {
-    ended.current = onEnded;
+    latest.current = { onEnded, levels };
   });
 
   useEffect(() => {
@@ -151,11 +155,15 @@ export function usePlayback(source: AudioSource | undefined, onEnded: () => void
     void (async () => {
       try {
         const p = await audioPlayer();
+        if (abort.signal.aborted) return;
+        for (const stem of ['instrumental', 'backing', 'lead'] as const) {
+          p.setStemGain(stem, latest.current.levels[stem]);
+        }
         await loadSource(p, chosen, abort.signal);
         if (abort.signal.aborted) return;
         p.onEnded = () => {
           setPlaying(false);
-          ended.current();
+          latest.current.onEnded();
         };
         // A song this page didn't start (the room's, after a reload) waits for a click: browsers
         // play no sound before one.

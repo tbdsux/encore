@@ -45,6 +45,7 @@ Pictures are jpg, png or webp files. A song without one gets a gradient of its o
 ## Playing
 
 - **Move through the song:** drag the timeline, or press the left and right arrow keys to skip 10 seconds. Space plays and pauses.
+- **Key, tempo and stem levels:** the device remembers each song's key and tempo, and its stem levels for every song, so a lead vocal turned down stays down. A guest's own choices ([the party room](/guides/party-room/#guests)) apply to their request alone.
 - **Screen:** it stays on while a song plays. In a browser that needs a secure connection: see [LAN playback and HTTPS](/guides/lan-https/).
 
 ## Lyrics
