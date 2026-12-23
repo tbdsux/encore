@@ -15,8 +15,8 @@ bun install
 
 | Toolchain                                                           | Version                       | Needed for                                             |
 | :------------------------------------------------------------------ | :---------------------------- | :----------------------------------------------------- |
-| [Bun](https://bun.sh) and Node.js                                   | Bun 1.4.4, Node 24            | Everything at the root: install, hooks, JS/TS          |
-| [Go](https://go.dev) and [golangci-lint](https://golangci-lint.run) | Go 1.27.3, golangci-lint 2.15 | `core`, `apps/server`, `apps/desktop`; `bun run check` |
+| [Bun](https://bun.sh) and Node.js                                   | Bun 1.4.5, Node 24            | Everything at the root: install, hooks, JS/TS          |
+| [Go](https://go.dev) and [golangci-lint](https://golangci-lint.run) | Go 1.27.4, golangci-lint 2.15 | `core`, `apps/server`, `apps/desktop`; `bun run check` |
 | [uv](https://docs.astral.sh/uv/) (installs Python 3.14 itself)      | uv 0.13.12                    | `tools/ksong`                                          |
 | Xcode                                                               | 27.2 (Swift 6.4)              | `apps/apple`                                           |
 | Docker                                                              | any recent                    | Building the server and ksong images                   |

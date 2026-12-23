@@ -3,7 +3,7 @@
 # reads music folders with.
 # Build from the repository root: docker build -f apps/server/Dockerfile -t encore-server .
 
-FROM oven/bun:1.4.4 AS web
+FROM oven/bun:1.4.5 AS web
 WORKDIR /src
 COPY . .
 # No lifecycle scripts: the root `prepare` installs git hooks, and there is no .git here.
@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts --filter @encore/web
 RUN bun run --cwd apps/web build
 
-FROM golang:1.27.3-alpine AS server
+FROM golang:1.27.4-alpine AS server
 ARG VERSION=dev
 WORKDIR /src
 COPY core core
