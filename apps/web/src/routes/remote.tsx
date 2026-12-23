@@ -2,6 +2,7 @@ import type { Manifest } from '@encore/protocol';
 import {
   Button,
   cn,
+  CoverArt,
   Dialog,
   DialogContent,
   DialogTrigger,
@@ -17,7 +18,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { enterHostPin, songSearchQuery } from '../api';
-import { Avatar, coverUrl, itemCover } from '../components';
+import { Avatar, songCover } from '../components';
 import { HostPinForm } from '../host';
 import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon } from '../icons';
 import {
@@ -275,7 +276,7 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
             <>
               <DiscArt
                 label={current.artist ? `${current.title} by ${current.artist}` : current.title}
-                src={itemCover(current)}
+                {...songCover(current.songId)}
                 playing={state?.playback.status === 'playing'}
                 className="w-12 shrink-0"
               />
@@ -341,7 +342,7 @@ function SongTile({
         focusRing,
       )}
     >
-      <img src={coverUrl(song)} alt="" className="absolute inset-0 size-full object-cover" />
+      <CoverArt {...songCover(song.id)} className="absolute inset-0 size-full" />
       <span className="absolute inset-0 bg-linear-to-t from-surface-base/90 via-surface-base/20 to-transparent" />
       {!offline && (
         <span

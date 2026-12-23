@@ -1,11 +1,11 @@
-import { cn, DiscArt, LyricLine } from '@encore/ui';
+import { cn, CoverArt, DiscArt, LyricLine } from '@encore/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { encode } from 'uqr';
 
 import { lyricsQuery, songQuery } from '../api';
-import { Avatar, Countdown, itemCover } from '../components';
+import { Avatar, Countdown, songCover } from '../components';
 import { countdownDots, lineProgress, shownSinger, timedLines, visibleLines } from '../playback';
 import {
   guestById,
@@ -89,22 +89,21 @@ function Singing({
   // Classic: bold centred lyrics, nothing else. Modern: the record turns beside lyrics where only
   // the line being sung fills with colour.
   const classic = state.settings.stageTheme === 'classic';
-  const cover = itemCover(item);
+  const cover = songCover(item.songId);
   const label = item.artist ? `${item.title} by ${item.artist}` : item.title;
 
   return (
     <>
-      <img
-        src={cover}
-        alt=""
-        className="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-35 blur-3xl"
+      <CoverArt
+        {...cover}
+        className="absolute inset-0 -z-10 size-full scale-125 opacity-35 blur-3xl"
       />
       <div className="absolute inset-0 -z-10 bg-radial-[at_30%_50%] from-transparent to-surface-base/90" />
 
       {!classic && (
         <DiscArt
           label={label}
-          src={cover}
+          {...cover}
           playing={playback.status === 'playing'}
           className="absolute top-1/2 -left-[22vh] w-[78vh] -translate-y-1/2"
         />

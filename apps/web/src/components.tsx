@@ -1,23 +1,26 @@
 import type { components, Manifest } from '@encore/protocol';
-import { cn } from '@encore/ui';
+import { cn, CoverArt } from '@encore/ui';
 import { useQuery } from '@tanstack/react-query';
 
 import { systemInfoQuery } from './api';
-import type { Guest, QueueItem } from './room';
+import type { Guest } from './room';
 
 const HUES = [32, 215, 330, 150, 85, 265, 10, 190];
 
-/** Cover art URL. shortcut: generated gradients; real covers stream from `/songs/{id}/stream/cover`. */
-export function coverUrl(song: Pick<Manifest, 'id'>): string {
+/** The picture of a song without a cover: a gradient of its own. */
+function gradient(songId: string): string {
   let hash = 0;
-  for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  for (const char of songId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   const hue = HUES[hash % HUES.length] ?? 0;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="oklch(0.74 0.16 ${hue})"/><stop offset="1" stop-color="oklch(0.34 0.13 ${hue + 40})"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="70" cy="32" r="20" fill="oklch(0.96 0.06 ${hue + 20} / 0.5)"/><path d="M0 78 Q30 62 55 76 T100 70 V100 H0Z" fill="oklch(0.2 0.05 ${hue} / 0.45)"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** A queued song's cover. */
-export const itemCover = (item: QueueItem): string => coverUrl({ id: item.songId });
+/** What `CoverArt` and `DiscArt` show for a song: its cover, else (none, or no server) its gradient. */
+export const songCover = (songId: string) => ({
+  src: `/api/v1/songs/${encodeURIComponent(songId)}/stream/cover`,
+  fallback: gradient(songId),
+});
 
 /** Shows the `backticked` commands of a hint as code. */
 export const withCode = (text: string) =>
@@ -31,13 +34,12 @@ export const withCode = (text: string) =>
     ),
   );
 
-/** Square cover thumbnail; decorative, the row beside it names the song. */
+/** Square cover thumbnail, for the row that names the song. */
 export function Cover({ song, className }: { song: Manifest; className?: string }) {
   return (
-    <img
-      src={coverUrl(song)}
-      alt=""
-      className={cn('aspect-square shrink-0 rounded-sm object-cover', className)}
+    <CoverArt
+      {...songCover(song.id)}
+      className={cn('aspect-square shrink-0 rounded-sm', className)}
     />
   );
 }

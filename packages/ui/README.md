@@ -33,6 +33,7 @@ Put `data-theme="stage"` on the Stage display's root for the OLED true-black var
 | `Sheet`, `SheetTrigger`, `SheetContent`, `SheetClose`     | Bottom sheet (Base UI Drawer), swipe down to close; requires a `title`                                           |
 | `Tooltip`, `TooltipProvider`                              | `<Tooltip content="Next song"><Button size="icon" aria-label="Next" /></Tooltip>`                                |
 | `ToastProvider`, `useToast`                               | `useToast().add({ title: 'Added to queue' })`; set `--toast-offset` on `:root` to lift toasts above a bottom bar |
+| `CoverArt`                                                | A cover picture, with a `fallback` for songs without one                                                         |
 | `DiscArt`                                                 | Vinyl or CD now-playing disc; spins at 33⅓ rpm while `playing`                                                   |
 | `LyricLine`                                               | One lyric line with a `progress` (0–1) sweep, `theme` classic/modern, duet `singer`                              |
 | `cn`, `focusRing`                                         | Class helper (clsx + tailwind-merge) and the shared focus ring classes                                           |

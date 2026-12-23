@@ -1,10 +1,13 @@
 import { cn } from './cn';
+import { CoverArt } from './cover-art';
 
 export type DiscArtProps = {
   /** Accessible name, e.g. "Dancing Queen by ABBA". */
   label: string;
   /** Cover art URL: the vinyl's centre label, or the CD's printed face. */
   src?: string;
+  /** Shown when `src` does not load (see `CoverArt`). */
+  fallback?: string;
   variant?: 'vinyl' | 'cd';
   /** Spins at 33⅓ rpm while true; pausing keeps the current angle. */
   playing?: boolean;
@@ -29,11 +32,13 @@ const HOLE = {
 export function DiscArt({
   label,
   src,
+  fallback,
   variant = 'vinyl',
   playing = false,
   className,
 }: DiscArtProps) {
-  const art = src ? <img src={src} alt="" className="size-full object-cover" /> : null;
+  const art =
+    src || fallback ? <CoverArt src={src} fallback={fallback} className="size-full" /> : null;
   return (
     <div
       // A stack of layers (only some rotate), named as one image.

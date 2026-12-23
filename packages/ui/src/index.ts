@@ -1,5 +1,6 @@
 export { Button, type ButtonProps } from './button';
 export { cn, focusRing } from './cn';
+export { CoverArt, type CoverArtProps } from './cover-art';
 export {
   Dialog,
   DialogClose,

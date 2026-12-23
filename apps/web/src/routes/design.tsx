@@ -23,7 +23,7 @@ import {
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 
-import { coverUrl } from '../components';
+import { songCover } from '../components';
 import { NextIcon } from '../icons';
 import { library } from '../mock';
 import { tempoRange } from '../playback';
@@ -258,7 +258,7 @@ function Discs() {
             <DiscArt
               variant={variant}
               playing={playing}
-              src={coverUrl(song)}
+              {...songCover(song.id)}
               label={`${song.title} by ${song.artist}`}
             />
             <figcaption className="text-center text-sm text-fg-secondary">{variant}</figcaption>

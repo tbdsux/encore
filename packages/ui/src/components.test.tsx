@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
+import { CoverArt } from './cover-art';
 import { DiscArt } from './disc-art';
 import { LyricLine } from './lyric-line';
 import { Slider } from './slider';
@@ -86,6 +87,15 @@ describe('LyricLine', () => {
     expect(line('now').getAttribute('aria-current')).toBe('true');
     expect(line('next').hasAttribute('aria-current')).toBe(false);
   });
+});
+
+test('CoverArt shows its fallback when the cover does not load', () => {
+  const fallback = 'data:image/svg+xml,gradient';
+  const { container } = render(<CoverArt src="/cover" fallback={fallback} />);
+  const img = container.querySelector('img')!;
+  fireEvent.error(img); // and again, were the fallback to fail: no loop
+  fireEvent.error(img);
+  expect(img.getAttribute('src')).toBe(fallback);
 });
 
 test('Slider and Switch take their accessible name from the label', () => {

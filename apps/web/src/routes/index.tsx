@@ -3,6 +3,7 @@ import type { Lyrics, Manifest } from '@encore/protocol';
 import {
   Button,
   cn,
+  CoverArt,
   DiscArt,
   focusRing,
   LyricLine,
@@ -30,8 +31,8 @@ import {
   Avatar,
   Countdown,
   Cover,
-  itemCover,
   ServerStatus,
+  songCover,
   STAGE_THEMES,
   withCode,
 } from '../components';
@@ -600,7 +601,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
     },
     lyricOffsetMs: offset,
   }));
-  const cover = itemCover(item);
+  const cover = songCover(item.songId);
   const singer = guestById(room.state, item.guestId);
 
   return (
@@ -608,7 +609,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
       {/* The cover tints the room: blurred and dimmed behind everything. Clipped here so the
           enlarged image doesn't make the panel scrollable. */}
       <div className="absolute inset-0 -z-10 overflow-hidden">
-        <img src={cover} alt="" className="size-full scale-125 object-cover opacity-30 blur-3xl" />
+        <CoverArt {...cover} className="size-full scale-125 opacity-30 blur-3xl" />
       </div>
       <div className="absolute inset-0 -z-10 bg-linear-to-b from-surface-base/40 to-surface-base" />
 
@@ -634,7 +635,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
           <div className="relative self-stretch">
             <DiscArt
               label={item.artist ? `${item.title} by ${item.artist}` : item.title}
-              src={cover}
+              {...cover}
               playing={playback.playing}
               className="absolute top-1/2 -left-[38%] w-[138%] -translate-y-1/2"
             />
