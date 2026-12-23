@@ -222,6 +222,27 @@ test('a guest picks the key, vocals and duet partner before queueing a song', as
   expect(plain.queryByRole('combobox', { name: 'Vocals' })).toBeNull();
 });
 
+test('a guest moves their own request ahead of their earlier one, never past anyone else’s', async () => {
+  localStorage.setItem(
+    'encore.guest',
+    JSON.stringify({ nickname: 'Dana', avatar: { emoji: '🐸', color: '#5fd38d' } }),
+  );
+  renderRemote();
+  const socket = await joined();
+  const mine = { ...request('q4', 'g2', 'Dana', 'Last Train Home'), duetPartnerId: 'g3' };
+  act(() =>
+    socket.serve('queue.updated', { items: [...snapshot.queue, mine], current: snapshot.current }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Queue/ }));
+  const queue = within(await screen.findByRole('dialog', { name: 'Up next' }));
+  expect(queue.getByText('You & Ben')).toBeTruthy();
+  expect(queue.getAllByRole('button', { name: /^Move/ })).toHaveLength(1);
+  fireEvent.click(queue.getByRole('button', { name: 'Move Last Train Home up' }));
+  expect(socket.sent).toEqual([
+    { type: 'queue.reorder', payload: { queueItemId: 'q4', newIndex: 0 } },
+  ]);
+});
+
 /** What openapi-fetch resolves with for a problem answer. */
 const problem = (status: number, detail: string) => ({
   error: { title: 'No', status, detail },

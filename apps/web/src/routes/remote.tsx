@@ -22,7 +22,7 @@ import { type ComponentProps, useState } from 'react';
 import { enterHostPin, songSearchQuery } from '../api';
 import { Avatar, songCover } from '../components';
 import { HostPinForm } from '../host';
-import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon, TuneIcon } from '../icons';
+import { NextIcon, PlusIcon, QueueIcon, RemoveIcon, SearchIcon, TuneIcon, UpIcon } from '../icons';
 import { VOCAL_PRESETS } from '../mix';
 import {
   becomeHost,
@@ -322,6 +322,9 @@ function Party({ room, profile }: { room: RoomHandle; profile: Profile }) {
                 room={room}
                 isHost={isHost}
                 onRemove={(item) => room.send('queue.remove', { queueItemId: item.id })}
+                onMove={(item, newIndex) =>
+                  room.send('queue.reorder', { queueItemId: item.id, newIndex })
+                }
               />
             </SheetContent>
           </Sheet>
@@ -506,11 +509,13 @@ function QueueList({
   room,
   isHost,
   onRemove,
+  onMove,
 }: {
   items: QueueItem[];
   room: RoomHandle;
   isHost: boolean;
   onRemove: (item: QueueItem) => void;
+  onMove: (item: QueueItem, newIndex: number) => void;
 }) {
   const me = room.session?.guestId;
   if (items.length === 0) {
@@ -520,6 +525,10 @@ function QueueList({
     <ol className="grid gap-1">
       {items.map((item, index) => {
         const mine = item.guestId === me;
+        // The host moves any request up a place; guests only swap the order of their own (plan §13.2).
+        const above = isHost
+          ? index - 1
+          : items.findLastIndex((other, i) => i < index && mine && other.guestId === me);
         const guest = guestById(room.state, item.guestId);
         return (
           <li key={item.id} className="flex min-h-touch items-center gap-3">
@@ -531,6 +540,17 @@ function QueueList({
                 {singers(room.state, item, me)}
               </span>
             </p>
+            {above >= 0 && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-touch"
+                aria-label={`Move ${item.title} up`}
+                onClick={() => onMove(item, above)}
+              >
+                <UpIcon />
+              </Button>
+            )}
             {/* Guests may remove only their own requests; a host, anyone's (plan §13.2). */}
             {(mine || isHost) && (
               <Button

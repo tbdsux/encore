@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { FakeSocket } from '../test/fake-socket';
 import { api } from './api';
 import { library } from './mock';
-import type { Room, RoomSnapshot } from './room';
+import type { QueueItem, Room, RoomSnapshot } from './room';
 import { Route } from './routes/index';
 
 const Controller = Route.options.component!;
@@ -148,4 +148,46 @@ test('an empty library asks for the folder the music is in', async () => {
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Add folder' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Music folders' })).toBeTruthy();
+});
+
+/** A request in the queue, by the host's guest. */
+const request = (id: string, title: string, more: Partial<QueueItem> = {}): QueueItem => ({
+  id,
+  guestId: 'g1',
+  singerName: 'Dana',
+  songId: `s-${id}`,
+  title,
+  keyShift: 0,
+  vocalPreset: 'full_backing',
+  ...more,
+});
+
+test('the host moves requests up and down the queue, and sees how each is sung', async () => {
+  found = { songs: [], offline: [] };
+  const socket = await renderController();
+  const ben = { ...snapshot.guests[0]!, id: 'g2', nickname: 'Ben' };
+  const duet = { keyShift: -2, vocalPreset: 'guide_vocals', duetPartnerId: 'g2' } as const;
+  act(() =>
+    socket.serve('room.snapshot', {
+      ...snapshot,
+      guests: [...snapshot.guests, ben],
+      queue: [request('q1', 'Neon Harbor'), request('q2', 'Velvet Hour', duet)],
+    }),
+  );
+  expect(screen.getByText('Dana & Ben')).toBeTruthy();
+  expect(screen.getByText('Key -2, Guide vocals')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Move Neon Harbor up' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(screen.getByRole('button', { name: 'Move Velvet Hour down' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Move Velvet Hour up' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move Neon Harbor down' }));
+  expect(socket.sent).toEqual([
+    { type: 'queue.reorder', payload: { queueItemId: 'q2', newIndex: 0 } },
+    { type: 'queue.reorder', payload: { queueItemId: 'q1', newIndex: 1 } },
+  ]);
 });

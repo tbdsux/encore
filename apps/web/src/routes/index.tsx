@@ -40,6 +40,7 @@ import { needsReview, ReviewSheet, useSongInStep } from '../fix';
 import { AddFolder, MusicFolders } from '../folders';
 import { HostLock, HostPinSetting } from '../host';
 import {
+  DownIcon,
   MoreIcon,
   NextIcon,
   PauseIcon,
@@ -50,6 +51,7 @@ import {
   RestartIcon,
   ScreenIcon,
   SearchIcon,
+  UpIcon,
 } from '../icons';
 import {
   saveSongMix,
@@ -133,6 +135,8 @@ function Controller() {
       toast.add({ title: 'Couldn’t change the party’s settings', description: error.message }),
   });
   const remove = (item: QueueItem) => sent('queue.remove', { queueItemId: item.id });
+  const move = (item: QueueItem, newIndex: number) =>
+    sent('queue.reorder', { queueItemId: item.id, newIndex });
   // A scored song stays on its score until the host moves on.
   const [score, setScore] = useState<number>();
   const next = () => {
@@ -208,6 +212,7 @@ function Controller() {
         <Queue
           room={room}
           onRemove={remove}
+          onMove={move}
           settings={
             state && (
               <>
@@ -1079,10 +1084,12 @@ function SongProgress({
 function Queue({
   room,
   onRemove,
+  onMove,
   settings,
 }: {
   room: RoomHandle;
   onRemove: (item: QueueItem) => void;
+  onMove: (item: QueueItem, newIndex: number) => void;
   /** The party's settings, under the heading. */
   settings?: ReactNode;
 }) {
@@ -1134,16 +1141,43 @@ function Queue({
                     <span className="text-xs text-fg-muted tabular-nums">{wishes.join(', ')}</span>
                   )}
                 </div>
-                <Tooltip content="Remove from queue">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Remove ${item.title}`}
-                    onClick={() => onRemove(item)}
-                  >
-                    <RemoveIcon className="size-4" />
-                  </Button>
-                </Tooltip>
+                <div className="flex shrink-0">
+                  <Tooltip content="Sing sooner">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Move ${item.title} up`}
+                      disabled={index === 0}
+                      onClick={() => onMove(item, index - 1)}
+                    >
+                      <UpIcon className="size-4" />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content="Sing later">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Move ${item.title} down`}
+                      disabled={index === items.length - 1}
+                      onClick={() => onMove(item, index + 1)}
+                    >
+                      <DownIcon className="size-4" />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip content="Remove from queue">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-8"
+                      aria-label={`Remove ${item.title}`}
+                      onClick={() => onRemove(item)}
+                    >
+                      <RemoveIcon className="size-4" />
+                    </Button>
+                  </Tooltip>
+                </div>
               </li>
             );
           })}
