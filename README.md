@@ -19,11 +19,11 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 | :-------------------- | :--------------------------------- | :-------------------------------------------------------------------- | :---- |
 | `core/`               | Go (`CGO_ENABLED=0`)               | Shared backend library for `apps/server` and `apps/desktop`           | 1     |
 | `core/library/`       | Go                                 | Music folders watcher, `.ksong` reader/writer, legacy importers       | 1     |
-| `core/index/`         | Go + `modernc.org/sqlite`          | FTS5 search index, playlists, history, sync manifest                  | 1     |
-| `core/lyrics/`        | Go                                 | Tag and sidecar lyric parsers, LRCLIB client and mirror               | 1     |
-| `core/api/`           | Go                                 | `/api/v1` REST, byte-range streaming, WebSocket handler, mDNS         | 1     |
+| `core/index/`         | Go + `modernc.org/sqlite`          | FTS5 search index, music folders, lyrics cache, settings              | 1     |
+| `core/lyrics/`        | Go                                 | Tag and sidecar lyric parsers, LRCLIB client                          | 1     |
+| `core/api/`           | Go                                 | `/api/v1` REST, byte-range streaming, WebSocket handler               | 1     |
 | `core/party/`         | Go                                 | Party rooms, singer rotation, guest tokens, host PIN                  | 2     |
-| `apps/web/`           | TanStack Start (SPA + PWA)         | The single React frontend: player, guest remote, stage, editor        | 1     |
+| `apps/web/`           | TanStack Start (SPA + PWA)         | The single React frontend: player, guest remote, stage                | 1     |
 | `apps/desktop/`       | MyGo                               | Desktop hub wrapping `core/*` and `apps/web`                          | 1     |
 | `apps/server/`        | Go binary + Docker                 | Standalone self-hosted server embedding the web build                 | 3     |
 | `apps/docs/`          | Astro + Starlight                  | Documentation site, themed from `packages/tokens`                     | 1     |

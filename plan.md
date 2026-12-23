@@ -574,11 +574,9 @@ sequenceDiagram
 
 ---
 
-## 14. Remaining Polish Items (Optional Next Planning Pass)
+## 14. Remaining Specs
 
-Almost the entire architecture is now locked and implementation-ready! Whenever you'd like to continue refining before writing a single line of code, here are the only remaining areas we can tackle:
+The name (Encore) and the license (MIT) are settled. Two deep-dive specs are still open:
 
-1. **Project Name & Open-Source License:** Pick a working project name (and license: `MIT` / `Apache-2.0` vs `AGPL-3.0`), and optionally export this finalized Markdown plan into a dedicated project folder under `/Users/joshueabance/.gemini/antigravity/scratch/<project-name>/`.
-2. **Optional Deep-Dive Specs:**
-   - **Screen-by-Screen UX Blueprint:** Concrete layout & interaction specs for the **Stage Display**, **Desktop Controller**, **Guest QR Remote**, **Native Mobile**, and **10-Foot Smart TV** screens.
-   - **Audio & Pitch-Scoring Engine Spec:** Exact DSP signal graph for 3-stem WASM / `AVAudioEngine` / `Oboe` processing, vocal pitch quantization tolerances, and duet scoring math.
+- **Screen-by-Screen UX Blueprint:** Concrete layout & interaction specs for the **Native Mobile** and **10-Foot Smart TV** screens. ([DESIGN.md](packages/ui/DESIGN.md) covers the Stage Display, the Controller and the Guest Remote.)
+- **Audio & Pitch-Scoring Engine Spec:** Exact DSP signal graph for 3-stem WASM / `AVAudioEngine` / `Oboe` processing, vocal pitch quantization tolerances, and duet scoring math.

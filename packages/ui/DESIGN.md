@@ -118,8 +118,8 @@ Classic is the high-contrast choice for busy video backdrops; Modern is the calm
 ┌──────────────┬──────────────────────────────┬─────────────┐
 │ Search  ⌘K   │  ◐ disc   Song — Artist       │ Up next     │
 │ Library      │           ▁▂▃ lyric preview   │  1 …        │
-│ Playlists    │  Key ━━━●━━  Tempo ━━●━━━     │  2 …        │
-│              │  Lead ━●━━━  Backing ━━━●━    │  (drag)     │
+│ Filters      │  Key ━━━●━━  Tempo ━━●━━━     │  2 …        │
+│              │  Lead ━●━━━  Backing ━━━●━    │  ( ↑ ↓ ✕ )  │
 └──────────────┴──────────────────────────────┴─────────────┘
 ```
 

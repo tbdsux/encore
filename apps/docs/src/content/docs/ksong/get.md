@@ -44,7 +44,7 @@ Toto - Africa: saved Toto - Africa [U1LB_OerHCE].ksong in place of Toto - Africa
 
 - `ksong uploads SONG` prints the uploads a get would try, best first: URL, title, channel and length, tab-separated. It exits `1` with the reason on stderr when there are none.
 - Without `--youtube`, `--replace` takes the best upload other than the one the song has; when there is none, the song stays as it is and its line says so.
-- The new bundle keeps the old manifest's `id`, so Encore keeps the song in playlists and history. The old bundle moves to `.encore-trash` in its folder, as Encore's **Remove from library** does: hidden, so the scan skips it; move it back to restore it.
+- The new bundle keeps the old manifest's `id`, so to Encore it is the same song. The old bundle moves to `.encore-trash` in its folder, as Encore's **Remove from library** does: hidden, so the scan skips it; move it back to restore it.
 - Stems, word timing and lyric fixes stay with the old bundle, since the audio changed: run `ksong separate` on the new one.
 - A replace that fails (no length, a download that breaks) leaves the song as it was.
 

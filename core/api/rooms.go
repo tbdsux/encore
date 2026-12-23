@@ -213,8 +213,8 @@ func joinURL(r *http.Request, code string) string {
 }
 
 // lanIP is this machine's private IPv4 address on the LAN, or "" when it has none.
-// shortcut: the first private address; a VPN or container bridge listed before Wi-Fi wins. mDNS
-// (plan §2) names the hub instead.
+// shortcut: the first private address; a VPN or container bridge listed before Wi-Fi wins;
+// advertise the hub by name with mDNS (plan §2) if that bites.
 func lanIP() string {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
