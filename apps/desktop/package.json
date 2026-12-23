@@ -7,7 +7,7 @@
     "dev": "mygo dev",
     "embed-web": "ls ../web/dist/client/index.html > /dev/null || (echo 'embed-web: apps/web/dist/client is missing, build the web app first: bun run --cwd apps/web build' 1>&2; exit 1) && rm -rf web && cp -R ../web/dist/client web && touch web/.gitkeep",
     "generate": "mygo generate",
-    "lint": "golangci-lint run ./...",
+    "lint": "golangci-lint run --allow-serial-runners ./...",
     "test": "CGO_ENABLED=0 go test ./...",
     "typecheck": "go vet ./..."
   },
