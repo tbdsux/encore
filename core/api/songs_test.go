@@ -1,10 +1,15 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,7 +69,7 @@ func TestSongs(t *testing.T) {
 	t.Cleanup(lrclib.Close)
 	lyricsClient := lyrics.NewLRCLIB("test")
 	lyricsClient.BaseURL = lrclib.URL
-	h := New(Options{Songs: db, Lyrics: lyricsClient})
+	h := New(Options{Songs: db, Lyrics: lyricsClient, CacheDir: filepath.Join(dir, "cache")})
 
 	t.Run("search", func(t *testing.T) {
 		var body struct {
@@ -165,6 +170,26 @@ func TestSongs(t *testing.T) {
 		}
 		if rec := get(t, h, "/api/v1/songs/cdg/stream/video"); rec.Body.String() != "graphics" || rec.Header().Get("Content-Type") != "application/x-cdg" {
 			t.Errorf("CD+G graphics = %d %q %q", rec.Code, rec.Body, rec.Header().Get("Content-Type"))
+		}
+	})
+
+	t.Run("cover", func(t *testing.T) {
+		if rec := get(t, h, "/api/v1/songs/africa/stream/cover"); rec.Code != http.StatusNotFound {
+			t.Errorf("cover of a song without one = %d", rec.Code)
+		}
+		if _, err := exec.LookPath("ffmpeg"); err != nil {
+			t.Skip("ffmpeg not installed")
+		}
+		var art bytes.Buffer
+		if err := png.Encode(&art, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Toto - Africa.png"), art.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rec := get(t, h, "/api/v1/songs/africa/stream/cover")
+		if _, err := jpeg.Decode(rec.Body); err != nil || rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" {
+			t.Errorf("cover = %d %q, %v", rec.Code, rec.Header().Get("Content-Type"), err)
 		}
 	})
 

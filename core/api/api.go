@@ -24,7 +24,8 @@ type Options struct {
 	Songs *sql.DB
 	// Lyrics finds synced lyrics for songs without an .lrc file; nil turns lookups off.
 	Lyrics *lyrics.LRCLIB
-	// CacheDir keeps the audio taken out of video songs; "" plays them without sound.
+	// CacheDir keeps the audio taken out of video songs and the covers of loose ones; "" plays
+	// them without sound and shows no covers.
 	CacheDir string
 	// Folders are the music folders the library scans, managed under /api/v1/library/folders; nil
 	// serves none.

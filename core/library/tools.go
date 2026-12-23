@@ -24,7 +24,7 @@ func ToolDirs(path string) string {
 }
 
 // Sweep deletes the files in dir (not its folders) neither written nor read for maxAge, such as
-// the audio ExtractAudio took out of video songs no one played since.
+// the audio ExtractAudio took out of video songs no one played since, and covers no one saw.
 func Sweep(dir string, maxAge time.Duration) {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

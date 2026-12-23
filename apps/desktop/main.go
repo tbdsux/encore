@@ -178,7 +178,7 @@ func main() {
 	watchCtx, stopWatching := context.WithCancel(context.Background())
 	var watching sync.WaitGroup
 	watching.Go(func() { library.Watch(watchCtx, db, folders, library.RescanEvery) })
-	// Drop the audio of video songs unplayed for 30 days.
+	// Drop the audio of video songs unplayed, and covers unseen, for 30 days.
 	go library.Sweep(filepath.Join(dataDir, "audio"), 30*24*time.Hour)
 	version := mygo.App.Version()
 	lrclib := lyrics.NewLRCLIB(version)

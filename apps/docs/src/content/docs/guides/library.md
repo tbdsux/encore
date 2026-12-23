@@ -32,6 +32,16 @@ A folder on a drive that is unplugged shows **Drive not connected**. Its songs s
 
 Every folder is rescanned every 10 seconds, skipping unchanged files, so songs added, changed or removed show up on their own; a folder that turns up empty (an unplugged drive) keeps its songs.
 
+### Covers
+
+A bundle brings its own cover (`ksong get` saves the upload's thumbnail). For any other song Encore takes, in this order:
+
+1. The picture beside it with its name (`Artist - Title.jpg`), or the one an UltraStar song's `#COVER` names.
+2. The picture in its tags.
+3. A picture named `cover` or `folder` in its folder.
+
+Pictures are jpg, png or webp files. A song without one gets a gradient of its own, as do videos with no picture beside them and songs in a `.zip`. `ffmpeg` makes a small copy of each cover the first time it shows.
+
 ## Lyrics
 
 Encore looks for a song's lyrics in this order:

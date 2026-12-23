@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -158,8 +159,10 @@ func songRoutes(mux *http.ServeMux, opts Options) {
 		graphics, cdg := m.Assets["video"]
 		cdg = cdg && graphics.MimeType == library.CDGType
 		switch {
+		case asset == "cover":
+			streamCover(w, r, opts, s.Path)
 		case asset != "base" && asset != "video":
-			problem(w, http.StatusNotFound, "Songs from loose files have only base audio and, for videos, the video.")
+			problem(w, http.StatusNotFound, "Songs from loose files have only base audio, a cover and, for videos, the video.")
 		case asset == "video" && cdg: // beside the audio, named by the scan
 			serveFile(w, r, filepath.Join(filepath.Dir(s.Path), graphics.Path), graphics.MimeType)
 		case asset == "video" && !video:
@@ -230,6 +233,22 @@ func streamBundle(w http.ResponseWriter, r *http.Request, opts Options, bundle s
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", a.MimeType)
 	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// streamCover serves a loose song's cover, made on first use.
+func streamCover(w http.ResponseWriter, r *http.Request, opts Options, path string) {
+	err := fs.ErrNotExist
+	if opts.CacheDir != "" {
+		var cover string
+		if cover, err = library.Cover(r.Context(), path, opts.CacheDir); err == nil {
+			serveFile(w, r, cover, "image/jpeg")
+			return
+		}
+	}
+	if !errors.Is(err, fs.ErrNotExist) && r.Context().Err() == nil {
+		slog.Warn("cover", "path", path, "err", err)
+	}
+	problem(w, http.StatusNotFound, "This song has no cover.")
 }
 
 // streamVideoAudio serves the audio track of a video file, taken out on first use.

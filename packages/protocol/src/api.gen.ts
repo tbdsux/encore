@@ -221,7 +221,9 @@ export interface paths {
         };
         /**
          * Byte-range stream of one bundle asset (`base` is the manifest's `baseAudio`; for a video song, its audio track).
-         * @description Answers 409 while the song's music folder is not connected (an unplugged drive).
+         * @description Answers 409 while the song's music folder is not connected (an unplugged drive). The `cover`
+         *     of a song that is no bundle is a small JPEG of the picture named after it, in its tags or
+         *     in its folder; 404 when there is none.
          */
         get: operations["streamSongAsset"];
         put?: never;

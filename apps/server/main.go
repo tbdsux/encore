@@ -102,7 +102,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, ready c
 	if paths, err := folders.Paths(ctx); err == nil && len(paths) == 0 {
 		slog.Info("no music folder yet: add one in the app, or start with -library-dir")
 	}
-	// Drop the audio of video songs unplayed for 30 days.
+	// Drop the audio of video songs unplayed, and covers unseen, for 30 days.
 	go library.Sweep(filepath.Join(*dataDir, "audio"), 30*24*time.Hour)
 	lrclib := lyrics.NewLRCLIB(version)
 
