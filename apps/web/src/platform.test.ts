@@ -37,6 +37,51 @@ test('the desktop picks a folder through the Go binding; cancel is null', async 
   }
 });
 
+test('the desktop keeps its screen on through the Go binding', () => {
+  const callWith = mock(() => Promise.resolve());
+  Object.assign(globalThis, { mygo: { callWith } });
+  try {
+    desktopPlatform.keepAwake(true);
+    expect(callWith).toHaveBeenCalledWith('Screen.KeepAwake', [true], undefined);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'mygo');
+  }
+});
+
+test('a browser holds one wake lock while asked, and takes it again after the page was hidden', async () => {
+  const locks: { released: boolean; release: () => Promise<void> }[] = [];
+  const request = mock(() => {
+    const lock = {
+      released: false,
+      release: () => {
+        lock.released = true;
+        return Promise.resolve();
+      },
+    };
+    locks.push(lock);
+    return Promise.resolve(lock);
+  });
+  const held = () => locks.filter((lock) => !lock.released).length;
+  webPlatform.keepAwake(true); // a plain HTTP page has no wake lock: nothing breaks
+  await Bun.sleep(0);
+  Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+  try {
+    webPlatform.keepAwake(true);
+    webPlatform.keepAwake(true);
+    await Bun.sleep(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    locks[0]!.released = true; // the browser drops it as the page hides
+    document.dispatchEvent(new Event('visibilitychange'));
+    await Bun.sleep(0);
+    expect([request.mock.calls.length, held()]).toEqual([2, 1]);
+    webPlatform.keepAwake(false);
+    await Bun.sleep(0);
+    expect(held()).toBe(0);
+  } finally {
+    Reflect.deleteProperty(navigator, 'wakeLock');
+  }
+});
+
 test('a browser has no native folder dialog: it browses the server’s folders', () => {
   expect(webPlatform.pickFolder).toBeUndefined();
 });

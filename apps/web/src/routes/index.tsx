@@ -52,7 +52,7 @@ import {
   SearchIcon,
 } from '../icons';
 import { searchLibrary } from '../mock';
-import { usePlatform } from '../platform';
+import { useKeepAwake, usePlatform } from '../platform';
 import {
   audioDelayRange,
   audioSource,
@@ -548,6 +548,7 @@ function Playing({ item, room, hasNext, onNext, onEnded }: NowPlayingProps & { i
   const playback = usePlayback(waiting ? undefined : audioSource(item, song), () =>
     onEnded(points.current?.()),
   );
+  useKeepAwake(playback.playing);
   const { data: lyrics } = useQuery(lyricsQuery(item));
   const { data: pitch } = useQuery(pitchQuery(item));
   const split = song?.capabilities.hasThreeStems || song?.capabilities.hasTwoStems;

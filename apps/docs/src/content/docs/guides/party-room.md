@@ -11,6 +11,8 @@ Opening the Controller starts the party room (`POST /api/v1/rooms`), or rejoins 
 
 **Open Stage** (a window of its own in the desktop app), or `/stage` in a TV's browser, follows the room: the song being sung, its lyrics on the Controller's clock (play, pause, seek, tempo and lyric timing), Up next, the room code, and a QR code that opens the guest Remote. The Controller's Classic / Modern buttons switch its theme.
 
+Its screen stays on as long as the Stage is open. In a TV's browser that needs a [secure connection](/guides/lan-https/); over plain HTTP, turn the TV's own screen saver off.
+
 ## Guests
 
 Guests scan the code (or open **Guest remote**'s address), pick a name and an avatar, search the library and queue songs; no account. Songs on an unplugged drive show dimmed and can't be queued. They can remove their own requests, and the host any. A phone that wakes from its lock screen reconnects by itself.

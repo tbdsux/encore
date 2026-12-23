@@ -82,6 +82,24 @@ func TestMigrateFolder(t *testing.T) {
 	}
 }
 
+func TestScreenHoldsByWindow(t *testing.T) {
+	var s Screen
+	var released []string
+	hold := func(name string) func() { return func() { released = append(released, name) } }
+	set := func(window int, release func()) {
+		if old := s.swap(window, release); old != nil {
+			old()
+		}
+	}
+	set(1, hold("main"))
+	set(2, hold("stage"))
+	set(1, nil) // the song is paused: the Stage still holds the display
+	set(1, nil)
+	if len(released) != 1 || released[0] != "main" {
+		t.Errorf("released %q, want the main window's hold once", released)
+	}
+}
+
 func TestServeLAN(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "encore") })
 	first, err := serveLAN(handler)

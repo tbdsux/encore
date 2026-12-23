@@ -21,3 +21,12 @@ export const Library = {
   /** PickFolder asks for a music folder and returns its path, or "" when the user cancels. */
   pickFolder: bind<[], string>("Library.PickFolder", () => []),
 } as const;
+
+/**
+ * Screen keeps the display on for the windows that ask, as while a song plays. It backs
+ * PlatformAdapter.keepAwake in apps/web.
+ */
+export const Screen = {
+  /** KeepAwake keeps the display on for the calling window, until it calls with false or closes. */
+  keepAwake: bind<[boolean], void>("Screen.KeepAwake", (on: boolean) => [on]),
+} as const;

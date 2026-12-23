@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-Phones and tablets on the same network play from encore-server at `http://<this-computer's-ip>:8080`. Over plain HTTP the browser allows no `AudioWorklet`, so they play with a simpler engine: stems and their sliders work, but key and tempo are off and say why. The mic for [scoring](/guides/library/#scoring) needs a secure connection too.
+Phones and tablets on the same network play from encore-server at `http://<this-computer's-ip>:8080`. Over plain HTTP the browser allows no `AudioWorklet`, so they play with a simpler engine: stems and their sliders work, but key and tempo are off and say why. The mic for [scoring](/guides/library/#scoring) needs a secure connection too, and so does keeping the screen on while a song plays.
 
 To get them there, serve HTTPS with a certificate those devices trust, made with [mkcert](https://github.com/FiloSottile/mkcert):
 

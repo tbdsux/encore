@@ -59,6 +59,43 @@ func (s *Stage) Open() {
 	s.win.Focus()
 }
 
+// Screen keeps the display on for the windows that ask, as while a song plays. It backs
+// PlatformAdapter.keepAwake in apps/web.
+type Screen struct {
+	mu    sync.Mutex
+	holds map[int]func() // by window id: what lets the display sleep again
+}
+
+// KeepAwake keeps the display on for the calling window, until it calls with false or closes.
+func (s *Screen) KeepAwake(ctx context.Context, on bool) {
+	win := mygo.CallerWindow(ctx)
+	if win == nil {
+		return
+	}
+	var release func()
+	if on {
+		sleep := mygo.Power.KeepAwake("Playing karaoke", true) // sleep runs once, however often it's called
+		off := win.OnClosed(sleep)
+		release = func() { off(); sleep() }
+	}
+	if old := s.swap(win.ID(), release); old != nil {
+		old()
+	}
+}
+
+// swap keeps release for window id and returns the one it had. mygo's calls wait for the main
+// thread, so none runs under the lock.
+func (s *Screen) swap(id int, release func()) (old func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holds == nil {
+		s.holds = map[int]func(){}
+	}
+	old = s.holds[id]
+	s.holds[id] = release
+	return old
+}
+
 // Library picks music folders with the system's folder dialog. It backs
 // PlatformAdapter.pickFolder in apps/web, which adds the folder through the API like any other.
 type Library struct{}
@@ -140,7 +177,7 @@ func logTo(dir string) error {
 }
 
 func main() {
-	mygo.Bind(&Stage{}, Library{})
+	mygo.Bind(&Stage{}, Library{}, &Screen{})
 	if os.Getenv("MYGO_GENERATE") != "" {
 		// `mygo generate` runs the app only for Run to write the bindings: no folders or index.
 		if err := mygo.App.Run(); err != nil {

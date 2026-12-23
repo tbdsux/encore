@@ -42,6 +42,10 @@ A bundle brings its own cover (`ksong get` saves the upload's thumbnail). For an
 
 Pictures are jpg, png or webp files. A song without one gets a gradient of its own, as do videos with no picture beside them and songs in a `.zip`. `ffmpeg` makes a small copy of each cover the first time it shows.
 
+## Playing
+
+- **Screen:** it stays on while a song plays. In a browser that needs a secure connection: see [LAN playback and HTTPS](/guides/lan-https/).
+
 ## Lyrics
 
 Encore looks for a song's lyrics in this order:

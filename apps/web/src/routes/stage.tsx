@@ -6,6 +6,7 @@ import { encode } from 'uqr';
 
 import { lyricsQuery, songQuery } from '../api';
 import { Avatar, Countdown, songCover } from '../components';
+import { useKeepAwake } from '../platform';
 import { countdownDots, lineProgress, shownSinger, timedLines, visibleLines } from '../playback';
 import {
   guestById,
@@ -21,6 +22,7 @@ export const Route = createFileRoute('/stage')({ component: Stage });
 /** Stage Display: ten feet away, nothing to press (DESIGN.md, "The three surfaces"). */
 function Stage() {
   const room = useRoom('stage');
+  useKeepAwake(true); // between songs too: guests scan the code then
   const { state } = room;
   const item = state?.current;
 
