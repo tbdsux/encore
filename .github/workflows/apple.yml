@@ -1,4 +1,4 @@
-# Apple apps: the KaraokeCore Swift package (plan §11.3).
+# Apple apps: the KaraokeCore Swift package and the iOS app (plan §11.3).
 name: Apple
 
 on:
@@ -38,4 +38,8 @@ jobs:
       - run: swift build
       - run: swift test
       - name: Format
-        run: swift format lint -r --strict Package.swift Sources Tests
+        run: swift format lint -r --strict Package.swift Sources Tests ../Encore
+      - name: iOS app
+        run: >-
+          xcodebuild -project ../Encore.xcodeproj -scheme Encore
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

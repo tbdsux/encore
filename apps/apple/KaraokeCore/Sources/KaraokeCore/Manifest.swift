@@ -1,6 +1,6 @@
 /// A `.ksong` bundle manifest (`manifest.json` at the bundle root), mirroring
 /// `packages/protocol/schemas/manifest.schema.json` (plan §12.1).
-public struct Manifest: Codable, Hashable, Sendable {
+public struct Manifest: Codable, Hashable, Identifiable, Sendable {
     public var schemaVersion: Int
     /// Stable track id (ULID or lowercase UUID) shared by every device.
     public var id: String

@@ -87,7 +87,8 @@ CGO_ENABLED=0 go test ./...
 ```bash
 swift build
 swift test
-swift format lint -r --strict Package.swift Sources Tests
+swift format lint -r --strict Package.swift Sources Tests ../Encore
+xcodebuild -project ../Encore.xcodeproj -scheme Encore -destination 'generic/platform=iOS Simulator' build
 ```
 
 ### Python (`tools/ksong`)
@@ -181,7 +182,7 @@ Name branches with [Conventional Branch](https://conventional-branch.github.io):
 | `server-image.yml`    | `apps/server/**`, `core/**`, `apps/web/**`, `packages/**`, `package.json`, `bun.lock`, `tsconfig.base.json`, `.dockerignore`  | Server Docker image, and a scan of a song in it (Linux)                                                                     |
 | `desktop.yml`         | `apps/desktop/**`, `core/**`, `apps/web/**`, `go.work*`, `.golangci.yml`, `package.json`, `bun.lock`, `turbo.json`            | golangci-lint, `go test`, `mygo build`, bindings check (macOS; Windows and Linux later)                                     |
 | `desktop-release.yml` | a `desktop/v*` tag                                                                                                            | The Mac disk image (Apple silicon and Intel), signed and notarized when the secrets are set, into a draft release           |
-| `apple.yml`           | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint` (Xcode 27.2)                                                               |
+| `apple.yml`           | `apps/apple/**`, `packages/protocol/**`, `packages/tokens/**`                                                                 | `swift build`, `swift test`, `swift format lint`, a build of the iOS app (Xcode 27.2)                                       |
 | `ksong.yml`           | `tools/ksong/**`, `packages/protocol/**`, `mise.toml`                                                                         | `uv sync --locked` (no ML stack), ruff check and format check, pytest with ffmpeg, its Docker image (Linux)                 |
 | `commits.yml`         | every PR                                                                                                                      | commitlint over the PR's commits (skipped for Dependabot)                                                                   |
 

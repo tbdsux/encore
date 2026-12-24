@@ -40,7 +40,7 @@ Polyglot monorepo (plan §11.1). Phase is the roadmap phase (plan §10) in which
 
 JS/TS workspaces (`apps/web`, `apps/docs`, `packages/*`) use Bun + Turborepo; Go modules (`core`, `apps/server`, `apps/desktop`) are linked by a root `go.work` and also are Bun workspaces, so Turborepo runs their lint, vet, tests and builds too. Go module paths use the placeholder `github.com/encore-karaoke/encore/<dir>` until the project has a GitHub organization.
 
-The native apps and the ksong toolkit stay outside Bun and Turborepo, so `bun run check` never needs Xcode, Android Studio or Python: `apps/apple` is a Swift package, `apps/android` a README until its Gradle project lands, and `tools/ksong` a uv project. Each runs its own commands (below) and gets its own path-filtered CI.
+The native apps and the ksong toolkit stay outside Bun and Turborepo, so `bun run check` never needs Xcode, Android Studio or Python: `apps/apple` is a Swift package and an Xcode project, `apps/android` a README until its Gradle project lands, and `tools/ksong` a uv project. Each runs its own commands (below) and gets its own path-filtered CI.
 
 ## Prerequisites
 
@@ -190,13 +190,14 @@ Use this computer's LAN address in place of `192.168.1.20`. Then copy `rootCA.pe
 ### Apple apps (`apps/apple`)
 
 ```bash
+open apps/apple/Encore.xcodeproj                  # run the iOS app from Xcode
 cd apps/apple/KaraokeCore
 swift build
 swift test
-swift format lint -r --strict Package.swift Sources Tests
+swift format lint -r --strict Package.swift Sources Tests ../Encore
 ```
 
-Builds and tests the shared `KaraokeCore` Swift package (`.ksong` models, plus the SwiftUI design tokens linked in from `packages/tokens`) on the Mac; `xcodebuild -scheme KaraokeCore -destination 'generic/platform=iOS' build` compiles it for iOS or tvOS. The iOS and tvOS app targets arrive in Phase 3/4: see [apps/apple/README.md](apps/apple/README.md).
+The iPhone and iPad app connects to an Encore server or desktop app on your network, searches its library and plays songs with their lyrics, key, tempo and stem levels, over plain HTTP too. It runs from Xcode; there is no App Store release yet. The `swift` commands build and test the shared `KaraokeCore` package (`.ksong` models, server client, stem player) on the Mac. The tvOS app arrives in Phase 4: see [apps/apple/README.md](apps/apple/README.md).
 
 ### Android apps (`apps/android`)
 

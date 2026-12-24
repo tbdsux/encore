@@ -29,6 +29,7 @@ A record with the lyric sweep going round it once more, three quarters of the wa
 | `apps/docs/src/assets/logo-dark.svg` / `logo-light.svg`    | The mark alone, on dark and light pages                                             |
 | `apps/web/public/icon.svg`, `apps/docs/public/favicon.svg` | The mark on its tile: web app icon and favicon (one drawing)                        |
 | `apps/desktop/icon.svg` → `icon.png`                       | The tile on Apple's icon grid (824 of 1024), for the desktop app                    |
+| `apps/apple/Encore/Assets.xcassets`                        | `apps/web/public/icon.svg` with square corners, for the iOS app (iOS rounds them)   |
 | `.github/banner.svg`                                       | README banner; the tagline and the ring are sung once when it loads                 |
 | `.github/social-preview.png`                               | GitHub's social preview (1280 × 640), uploaded by hand in the repository's settings |
 
