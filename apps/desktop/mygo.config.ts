@@ -9,7 +9,7 @@ export default defineConfig({
   name: 'Encore',
   slug: 'encore',
   // macOS keys permissions and the page's storage on it: keep it once released.
-  identifier: 'io.github.tbdsux.encore',
+  identifier: 'dev.tbdsux.encore.desktop',
   // Releases take theirs from the tag (`mygo build -version`).
   version: '0.1.0',
   license: 'MIT',
