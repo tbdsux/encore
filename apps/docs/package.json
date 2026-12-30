@@ -9,10 +9,10 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "@encore/tokens": "workspace:*",
-    "@fontsource-variable/bricolage-grotesque": "5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
     "@fontsource-variable/figtree": "5.3.1",
-    "astro": "7.5.2"
+    "astro": "7.5.3"
   }
 }
