@@ -3,7 +3,7 @@
 # into the /models volume, never at build time and never into git (plan §11.3).
 # Build: docker build -t encore-ksong tools/ksong
 
-FROM python:3.14.10-slim-trixie AS build
+FROM python:3.14.11-slim-trixie AS build
 # diffq, an audio-separator dependency, ships only as source.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -19,7 +19,7 @@ COPY src src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --extra separator --no-editable
 
-FROM python:3.14.10-slim-trixie
+FROM python:3.14.11-slim-trixie
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.venv /app/.venv
